@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/theme/app_theme_mode.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/sonar/sonar_style.dart';
 
 class AppTheme {
   AppTheme(this.mode, this.fontFamily);
@@ -15,39 +16,122 @@ class AppTheme {
   final String fontFamily;
 
   ThemeData lightTheme(ColorScheme? lightColorScheme) {
-    final ColorScheme scheme = lightColorScheme ?? ColorScheme.fromSeed(seedColor: const Color(0xFF293CA0));
+    final scheme = ColorScheme.fromSeed(seedColor: SonarPalette.blue).copyWith(
+      primary: SonarPalette.blueDeep,
+      onPrimary: Colors.white,
+      surface: SonarPalette.canvas,
+      onSurface: SonarPalette.ink,
+      onSurfaceVariant: SonarPalette.muted,
+      surfaceContainerLowest: Colors.white,
+      surfaceContainerLow: Colors.white,
+      surfaceContainer: const Color(0xFFE7EDF5),
+      surfaceContainerHigh: const Color(0xFFDEE9F7),
+      surfaceContainerHighest: const Color(0xFFD8E5F5),
+      outline: SonarPalette.muted,
+      outlineVariant: SonarPalette.line,
+    );
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       fontFamily: fontFamily,
       fontFamilyFallback: _fallback,
       extensions: const <ThemeExtension<dynamic>>{ConnectionButtonTheme.light},
+      scaffoldBackgroundColor: SonarPalette.canvas,
+      appBarTheme: AppBarTheme(
+        backgroundColor: SonarPalette.canvas,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        foregroundColor: SonarPalette.ink,
+        titleTextStyle: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 22,
+          fontWeight: FontWeight.w500,
+          color: SonarPalette.ink,
+        ),
+      ),
+      dividerTheme: const DividerThemeData(color: SonarPalette.line, thickness: 1, space: 1),
+      listTileTheme: ListTileThemeData(
+        textColor: SonarPalette.ink,
+        iconColor: SonarPalette.muted,
+        titleTextStyle: TextStyle(fontFamily: fontFamily, fontSize: 16, color: SonarPalette.ink),
+        subtitleTextStyle: TextStyle(fontFamily: fontFamily, fontSize: 13, height: 1.4, color: SonarPalette.muted),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(20),
+          borderSide: const BorderSide(color: SonarPalette.line),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(20),
+          borderSide: const BorderSide(color: SonarPalette.line),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(20),
+          borderSide: const BorderSide(color: SonarPalette.blueDeep, width: 2),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: SonarPalette.blueDeep,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(48, 48),
+          shape: const StadiumBorder(),
+          textStyle: TextStyle(fontFamily: fontFamily, fontSize: 15, fontWeight: FontWeight.w500),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: SonarPalette.blueDeep, minimumSize: const Size(48, 48)),
+      ),
+      cardTheme: CardThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: SonarPalette.canvas,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(color: SonarPalette.blueDeep),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: SonarPalette.ink,
+        behavior: SnackBarBehavior.floating,
+        contentTextStyle: TextStyle(fontFamily: fontFamily, color: Colors.white),
+        actionTextColor: const Color(0xFF9CDDF9),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
     );
   }
 
   ThemeData darkTheme(ColorScheme? darkColorScheme) {
     // Sonar: свои цвета вместо системных, как на сайте
-    final ColorScheme scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF8FA1C9),
-      brightness: Brightness.dark,
-    ).copyWith(
-      surface: const Color(0xFF0E1630),
-      surfaceContainerLowest: const Color(0xFF070B16),
-      surfaceContainerLow: const Color(0xFF0E1630),
-      surfaceContainer: const Color(0xFF131C38),
-      surfaceContainerHigh: const Color(0xFF1A2442),
-      surfaceContainerHighest: const Color(0xFF1E2D4A),
-      primary: const Color(0xFFDDE2E8),
-      onPrimary: const Color(0xFF070B16),
-      primaryContainer: const Color(0xFF1E2D4A),
-      onPrimaryContainer: const Color(0xFFF6F7F9),
-      secondaryContainer: const Color(0xFF1E2D4A),
-      onSecondaryContainer: const Color(0xFFDDE2E8),
-      onSurface: const Color(0xFFF6F7F9),
-      onSurfaceVariant: const Color(0xFFAEB6C2),
-      outline: const Color(0x47DDE2E8),
-      outlineVariant: const Color(0x1FDDE2E8),
-    );
+    final ColorScheme scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF8FA1C9), brightness: Brightness.dark)
+        .copyWith(
+          surface: const Color(0xFF0E1630),
+          surfaceContainerLowest: const Color(0xFF070B16),
+          surfaceContainerLow: const Color(0xFF0E1630),
+          surfaceContainer: const Color(0xFF131C38),
+          surfaceContainerHigh: const Color(0xFF1A2442),
+          surfaceContainerHighest: const Color(0xFF1E2D4A),
+          primary: const Color(0xFFDDE2E8),
+          onPrimary: const Color(0xFF070B16),
+          primaryContainer: const Color(0xFF1E2D4A),
+          onPrimaryContainer: const Color(0xFFF6F7F9),
+          secondaryContainer: const Color(0xFF1E2D4A),
+          onSecondaryContainer: const Color(0xFFDDE2E8),
+          onSurface: const Color(0xFFF6F7F9),
+          onSurfaceVariant: const Color(0xFFAEB6C2),
+          outline: const Color(0x47DDE2E8),
+          outlineVariant: const Color(0x1FDDE2E8),
+        );
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,

@@ -1,17 +1,15 @@
-# Windows connection surface
+# Connection surface — mobile and desktop
 
-Mode: Operate. Native Flutter, Windows first; narrow windows retain all connection and route controls.
+Mode: Operate. Native Flutter, Android mobile first with an adaptive Windows composition.
 
-## Direction contract
+THESIS: A clear, tactile VPN control using the exact visual grammar of the user's Vepeen reference: sky-blue gradient, huge white clock, glass-blue power button in a white ring, light rounded panel and floating bottom pills.
 
-THESIS: A quiet connection desk. Connection state and the action to change it lead; measurements and routing follow. Replace the tall centered glass-card stack with a responsive connection area and a distinct settings rail.
+OWN-WORLD: Sonar name and bundled Jost remain. The December 2 reference supersedes the earlier dark pearl-drop commitment. Pale porcelain and saturated blue are the durable materials. No fake countries, paid plans or subscriptions are introduced.
 
-OWN-WORLD: Sonar's night water, pearl drop and Jost remain. Solid indigo surfaces and thin mist lines replace ornamental glass. Pearl marks selection; the living drop alone carries state color.
+STORY: Read actual state and duration, connect or stop, inspect channel and measured traffic, choose routing or channel, open settings. Profile/key persistence and all connection callbacks remain existing product behavior.
 
-STORY: Read the current state, connect or stop with one clear action, choose the route and channel, inspect real session telemetry. Missing measurements are dashes, never invented location or performance.
+FIRST VIEWPORT: Mobile shows blue timer header and circular power control straddling a white seam, followed by a glass-blue connection card with live upload/download. Light route controls and totals continue below by scrolling. Four floating pills stay reachable above the bottom safe area. Wide windows use side-by-side connection hero and routing/telemetry instead of a stretched phone.
 
-FIRST VIEWPORT: Desktop uses a broad connection stage with status, drop and action beside a 340px route/session rail. Narrow windows use a compact status/drop/action followed by routing and an open telemetry ledger. Long content and enlarged text scroll without hiding actions.
+FORM: Reference-led, code-led under an explicit user visual choice. Reference artifact: docs/reference/vepeen-reference.png. No new direction approval needed.
 
-FORM: Native connection desk, code-led under the user's approved dark-drop direction; seed key: approved-windows-sonar-2026-11-20.
-
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+FINISH: Verify connected/idle/connecting/failed controls, 380×620 and 1.8× text, reduced motion and wide layout. Captures in test/sonar/screens are synthetic fixtures. Live installed behavior is separate evidence.

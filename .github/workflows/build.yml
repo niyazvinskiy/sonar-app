@@ -17,6 +17,9 @@ on:
       windows-only:
         type: boolean
         default: false
+      skip-optional-desktop:
+        type: boolean
+        default: false
 
 env:
   IS_GITHUB_ACTIONS: 1
@@ -56,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.windows-only && '[{"platform":"windows","os":"windows-latest","aarch":"amd64","targets":"exe,zip"}]' || '[{"platform":"android-apk","os":"ubuntu-latest","targets":"apk"},{"platform":"windows","os":"windows-latest","aarch":"amd64","targets":"exe,zip"},{"platform":"linux","os":"ubuntu-22.04","aarch":"amd64","targets":"deb,gz,AppImage"},{"platform":"macos","os":"macos-15","aarch":"universal","targets":"dmg"}]') }}
+        include: ${{ fromJSON(inputs.windows-only && '[{"platform":"windows","os":"windows-latest","aarch":"amd64","targets":"exe,zip"}]' || inputs.skip-optional-desktop && '[{"platform":"android-apk","os":"ubuntu-latest","targets":"apk"},{"platform":"windows","os":"windows-latest","aarch":"amd64","targets":"exe,zip"}]' || '[{"platform":"android-apk","os":"ubuntu-latest","targets":"apk"},{"platform":"windows","os":"windows-latest","aarch":"amd64","targets":"exe,zip"},{"platform":"linux","os":"ubuntu-22.04","aarch":"amd64","targets":"deb,gz,AppImage"},{"platform":"macos","os":"macos-15","aarch":"universal","targets":"dmg"}]') }}
     runs-on: ${{ matrix.os }}
     env:
       ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
@@ -91,6 +94,10 @@ jobs:
         if: startsWith(matrix.platform,'android')
         with:
           packages: platform-tools
+
+      - name: Verify native Android update and recovery policies
+        if: startsWith(matrix.platform,'android')
+        run: python3 tool/test_sonar_native.py
 
       - name: Cache Gradle
         uses: actions/cache@v5
@@ -256,6 +263,7 @@ jobs:
         run: |
           notes=./.github/release_message.md
           if [ '${{ inputs.windows-only }}' = 'true' ]; then notes=./.github/release_windows.md; fi
+          if [ "$TAG_NAME" = 'sonar-v1.5.0' ]; then notes=./.github/release_1.5.0.md; fi
           sed 's|RELEASE_TAG|${{ env.TAG_NAME }}|g' "$notes" > release.md
           echo "VERSION=${TAG_NAME#sonar-v}" >> $GITHUB_ENV
           ls -la ./out

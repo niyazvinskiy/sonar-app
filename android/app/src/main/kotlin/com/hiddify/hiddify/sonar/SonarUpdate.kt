@@ -25,7 +25,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -47,7 +46,7 @@ import java.net.URL
  */
 object SonarUpdate {
     private const val TAG = "A/SonarUpdate"
-    private const val RELEASES = "https://api.github.com/repos/niyazvinskiy/sonar-app/releases/latest"
+    private const val REPOSITORY_API = "https://api.github.com/repos/niyazvinskiy/sonar-app"
     private const val CHANNEL_ID = "sonar-update"
     private const val NOTIFICATION_ID = 7301
     private const val PREFS = "sonar_update"
@@ -89,28 +88,33 @@ object SonarUpdate {
 
     private suspend fun checkAndInstall(context: Context) {
         val current = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: return
-        val release = JSONObject(fetch(RELEASES))
+        val requestedName = assetName()
+        val release = findSonarRelease(requestedName) { path -> fetch(REPOSITORY_API + path) }
+            ?: return
         val tag = release.optString("tag_name").removePrefix("sonar-").removePrefix("v")
         val dir = File(context.cacheDir, "sonar-update").apply { mkdirs() }
-        if (!newer(tag, current)) {
+        if (!newerSonarRelease(tag, current)) {
             dir.listFiles()?.filter { it.name.endsWith(".apk") || it.name.endsWith(".part") }?.forEach { it.delete() }
             return
         }
-        val name = assetName()
-        val assets = release.optJSONArray("assets") ?: return
-        val asset = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name") == name }
-            ?: return
+        val asset = sonarReleaseAsset(release, requestedName) ?: return
+        val name = asset.getString("name")
         val file = File(dir, "$tag-$name")
         val size = asset.optLong("size")
-        if (!(file.exists() && file.length() == size)) {
+        val digest = if (asset.isNull("digest")) null else asset.getString("digest")
+        if (!verifySonarApk(file, size, digest)) {
+            file.delete()
             // недокачанный кусок этого же файла оставляем: докачаем с места обрыва
-            dir.listFiles()?.filter { it != file && it.name != file.name + ".part" }?.forEach { it.delete() }
-            download(asset.getString("browser_download_url"), file, size)
+            dir.listFiles()?.filter {
+                it != file && it.name != file.name + ".part" && it.name != file.name + ".native.part"
+            }?.forEach { it.delete() }
+            download(asset.getString("browser_download_url"), file, size, digest)
         }
         // Обновление на несколько секунд выключает VPN. Ставим, только когда экран погашен
         // и через VPN 10 минут подряд почти ничего не идёт: звонок с погашенным экраном,
         // загрузка или игра не прервутся
         waitUntilIdle(context)
+        check(verifySonarApk(file, size, digest)) { "Установщик повреждён" }
         Log.i(TAG, "installing $tag over $current")
         install(context, file, tag)
     }
@@ -192,18 +196,6 @@ object SonarUpdate {
         else -> "Sonar-Android-universal.apk"
     }
 
-    private fun newer(latest: String, current: String): Boolean {
-        fun parts(v: String) = v.substringBefore('+').split('.').map { it.toIntOrNull() ?: 0 }
-        val a = parts(latest)
-        val b = parts(current)
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }
-            val y = b.getOrElse(i) { 0 }
-            if (x != y) return x > y
-        }
-        return false
-    }
-
     @Volatile
     private var port = 12334
 
@@ -238,23 +230,35 @@ object SonarUpdate {
     }
 
     /** Три попытки, каждая докачивает с места обрыва: две через Sonar, последняя напрямую. */
-    private suspend fun download(url: String, target: File, size: Long) {
-        val part = File(target.path + ".part")
+    private suspend fun download(url: String, target: File, size: Long, digest: String?) {
+        // Flutter can download concurrently; give each writer its own partial file.
+        val part = File(target.path + ".native.part")
         var last: Exception? = null
         for (attempt in 1..3) {
             try {
+                if (part.exists() && part.length() >= size) {
+                    if (verifySonarApk(part, size, digest)) {
+                        check(part.renameTo(target)) { "не удалось сохранить файл" }
+                        return
+                    }
+                    part.delete()
+                }
                 val have = if (part.exists()) part.length() else 0L
                 val c = open(url, viaSonar = attempt < 3)
                 if (have in 1 until size) c.setRequestProperty("Range", "bytes=$have-")
                 try {
                     val code = c.responseCode
                     if (code != 200 && code != 206) throw IllegalStateException("файл не скачался: $code")
-                    val append = code == 206 && have > 0
+                    val append = sonarApkAppend(code, have, size, c.getHeaderField("Content-Range"))
                     c.inputStream.use { input -> FileOutputStream(part, append).use { input.copyTo(it) } }
                 } finally {
                     c.disconnect()
                 }
                 if (size > 0 && part.length() != size) throw IllegalStateException("файл скачался не целиком")
+                if (!verifySonarApk(part, size, digest)) {
+                    part.delete()
+                    error("SHA256 обновления не совпадает")
+                }
                 if (!part.renameTo(target)) throw IllegalStateException("не удалось сохранить файл")
                 return
             } catch (e: Exception) {

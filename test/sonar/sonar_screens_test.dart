@@ -58,18 +58,24 @@ Future<void> _loadFonts() async {
 }
 
 // та же тема, что в приложении
-ThemeData _theme() => AppTheme(AppThemeMode.dark, 'Jost').darkTheme(null);
+ThemeData _theme() => AppTheme(AppThemeMode.light, 'Jost').lightTheme(null);
 
 Widget _frame(Widget child, {double scale = 1}) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: _theme(),
   home: MediaQuery(
-    data: MediaQueryData(disableAnimations: true, textScaler: TextScaler.linear(scale)),
+    data: MediaQueryData.fromView(
+      WidgetsBinding.instance.platformDispatcher.views.first,
+    ).copyWith(disableAnimations: true, textScaler: TextScaler.linear(scale)),
     child: Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text('SONAR', style: TextStyle(fontFamily: 'Jost', fontSize: 14, letterSpacing: 3.2)),
+        foregroundColor: Colors.white,
+        title: const Text(
+          'Sonar',
+          style: TextStyle(fontFamily: 'Jost', fontSize: 22, fontWeight: FontWeight.w500, color: Colors.white),
+        ),
         actions: [IconButton(onPressed: () {}, tooltip: 'Настройки', icon: const Icon(Icons.tune_rounded))],
       ),
       backgroundColor: const Color(Sonar.night0),
@@ -100,7 +106,7 @@ class _Analytics extends AnalyticsController {
 
 class _Recovery extends SonarConnectionRecovery {
   @override
-  SonarRecoveryState build() => const SonarRecoveryState(autoConnect: true);
+  SonarRecoveryState build() => const SonarRecoveryState();
 }
 
 class _Directories extends AppDirectories {
@@ -147,9 +153,9 @@ class _FakeProxies extends ProxiesOverviewNotifier {
       items: [
         OutboundInfo(tag: 'lowest', tagDisplay: 'lowest', isGroup: true, isVisible: true, urlTestDelay: 51),
         OutboundInfo(tag: 'balance', tagDisplay: 'balance', isGroup: true, isVisible: true, urlTestDelay: 51),
-        OutboundInfo(tag: 'c', tagDisplay: 'Sonar · Запасной', isVisible: true, urlTestDelay: 148),
-        OutboundInfo(tag: 'b', tagDisplay: 'Sonar · Игры', isVisible: true, urlTestDelay: 64),
-        OutboundInfo(tag: 'a', tagDisplay: 'Sonar · Основной', isVisible: true, urlTestDelay: 51),
+        OutboundInfo(tag: 'c', tagDisplay: 'Sonar · Запасной', type: 'vless', isVisible: true, urlTestDelay: 148),
+        OutboundInfo(tag: 'b', tagDisplay: 'Sonar · Игры', type: 'hysteria2', isVisible: true, urlTestDelay: 64),
+        OutboundInfo(tag: 'a', tagDisplay: 'Sonar · Основной', type: 'vless', isVisible: true, urlTestDelay: 51),
       ],
     ),
   );
@@ -175,7 +181,7 @@ void main() {
   final states = {
     'idle': const SonarHomeData(
       sphere: SphereState.idle,
-      title: 'Коснитесь капли',
+      title: 'Готов к подключению',
       subtitle: 'Умный режим: через Sonar только заблокированное',
     ),
     'connecting': const SonarHomeData(
@@ -198,7 +204,7 @@ void main() {
     'failed': const SonarHomeData(
       sphere: SphereState.failed,
       title: 'Не удалось подключиться',
-      subtitle: 'Коснитесь капли ещё раз. Если не помогает, выберите канал «Запасной 443».',
+      subtitle: 'Попробуйте подключиться ещё раз. Если не помогает, выберите канал «Запасной 443».',
     ),
     'all-through': SonarHomeData(
       sphere: SphereState.connected,
@@ -220,7 +226,7 @@ void main() {
       await shot(
         tester,
         'home-${e.key}',
-        _frame(SonarHomeView(data: e.value, onTap: () {}, onChannel: () {}, onMode: (_) {})),
+        _frame(SonarHomeView(data: e.value, onTap: () {}, onChannel: () {}, onMode: (_) {}, onSettings: () {})),
       );
     });
   }
@@ -229,7 +235,9 @@ void main() {
     await shot(
       tester,
       'phone-connected',
-      _frame(SonarHomeView(data: states['connected']!, onTap: () {}, onChannel: () {}, onMode: (_) {})),
+      _frame(
+        SonarHomeView(data: states['connected']!, onTap: () {}, onChannel: () {}, onMode: (_) {}, onSettings: () {}),
+      ),
       size: const Size(390, 844),
     );
   });
@@ -238,7 +246,9 @@ void main() {
     await shot(
       tester,
       'small-connected',
-      _frame(SonarHomeView(data: states['connected']!, onTap: () {}, onChannel: () {}, onMode: (_) {})),
+      _frame(
+        SonarHomeView(data: states['connected']!, onTap: () {}, onChannel: () {}, onMode: (_) {}, onSettings: () {}),
+      ),
       size: const Size(380, 620),
     );
   });
@@ -247,7 +257,9 @@ void main() {
     await shot(
       tester,
       'desktop-connected',
-      _frame(SonarHomeView(data: states['connected']!, onTap: () {}, onChannel: () {}, onMode: (_) {})),
+      _frame(
+        SonarHomeView(data: states['connected']!, onTap: () {}, onChannel: () {}, onMode: (_) {}, onSettings: () {}),
+      ),
       size: const Size(1080, 760),
     );
   });
@@ -256,7 +268,10 @@ void main() {
     await shot(
       tester,
       'large-text-connected',
-      _frame(SonarHomeView(data: states['connected']!, onTap: () {}, onChannel: () {}, onMode: (_) {}), scale: 1.8),
+      _frame(
+        SonarHomeView(data: states['connected']!, onTap: () {}, onChannel: () {}, onMode: (_) {}, onSettings: () {}),
+        scale: 1.8,
+      ),
       size: const Size(380, 760),
     );
   });

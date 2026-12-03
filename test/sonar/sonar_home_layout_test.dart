@@ -67,6 +67,36 @@ void main() {
     expect(find.text('Показатели появятся после подключения.'), findsOneWidget);
   });
 
+  testWidgets('a pending connection can be cancelled and bottom pills use real actions', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var stopped = 0;
+    var channels = 0;
+    var settings = 0;
+    bool? routing;
+    await tester.pumpWidget(
+      _app(
+        SonarHomeView(
+          data: const SonarHomeData(sphere: SphereState.connecting, title: 'Подключаю…', subtitle: ''),
+          onTap: () => stopped++,
+          onChannel: () => channels++,
+          onSettings: () => settings++,
+          onMode: (value) => routing = value,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Остановить'));
+    await tester.tap(find.byTooltip('Выбрать канал'));
+    await tester.tap(find.byTooltip('Включить всё через Sonar'));
+    await tester.tap(find.byTooltip('Настройки'));
+    expect(stopped, 1);
+    expect(channels, 1);
+    expect(settings, 1);
+    expect(routing, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final scale in [1.0, 1.8]) {
     testWidgets('380px window keeps controls reachable at text scale $scale', (tester) async {
       tester.view.physicalSize = const Size(380, 620);

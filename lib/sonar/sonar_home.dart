@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -101,18 +102,18 @@ class SonarHome extends HookConsumerWidget {
       _ when recovery.wanted && recovery.retryScheduled => 'Восстанавливаю соединение…',
       _ when keyStatus is SonarKeyIssuing => 'Получаю личный ключ…',
       _ when keyStatus is SonarKeyFailed => 'Ключ не получен',
-      SphereState.connected => 'Всё открыто',
+      SphereState.connected => 'Соединение защищено',
       SphereState.connecting when status.valueOrNull == null => 'Запускаю Sonar…',
       SphereState.connecting when status.valueOrNull is Connected => 'Проверяю канал…',
       SphereState.connecting => status.valueOrNull is Disconnecting ? 'Отключаю…' : 'Подключаю…',
       SphereState.failed => 'Не удалось подключиться',
-      SphereState.idle => hasProfile ? 'Коснитесь капли' : 'Коснитесь капли, чтобы начать',
+      SphereState.idle => hasProfile ? 'Готов к подключению' : 'Подключитесь, чтобы начать',
     };
     final subtitle = switch (sphere) {
       _ when recovery.wanted && recovery.retryScheduled =>
         _hasTunnelFailure(status)
             ? _failure(status)
-            : 'Повторяю попытки автоматически. Коснитесь капли, чтобы остановить.',
+            : 'Повторяю попытки автоматически. Нажмите кнопку подключения, чтобы остановить.',
       _ when keyStatus is SonarKeyFailed => keyStatus.message,
       SphereState.connected when ConnectionConst.isValidDelay(delay) =>
         smart ? '$channel · через Sonar только заблокированное' : '$channel · через Sonar всё, кроме РФ',
@@ -152,6 +153,7 @@ class SonarHome extends HookConsumerWidget {
       onRetryKey: needsAdmin ? () => SonarWindows.restartAsAdmin(ref) : onTap,
       onMode: (v) => ref.read(rulesNotifierProvider.notifier).setSonarSmart(v),
       onChannel: () => showSonarChannels(context),
+      onSettings: () => context.go('/settings'),
     );
   }
 

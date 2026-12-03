@@ -80,4 +80,7 @@ windows/sign.cer
 
 # Sonar: снимки экранов из test/sonar/sonar_screens_test.dart, по запросу
 test/sonar/screens/
+test/sonar/failures/
 .impeccable/review/
+/docs/reference/vepeen-reference.png
+/docs/audit-2026-12-02/

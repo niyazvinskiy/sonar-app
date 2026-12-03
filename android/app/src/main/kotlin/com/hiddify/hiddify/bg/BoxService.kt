@@ -40,6 +40,11 @@ import com.hiddify.hiddify.BuildConfig
 import com.hiddify.hiddify.MainActivity
 import com.hiddify.hiddify.constant.Bugs
 import com.hiddify.hiddify.sonar.SonarUpdate
+import com.hiddify.hiddify.sonar.shouldStartSonarService
+import com.hiddify.hiddify.sonar.SonarServiceLifecycle
+import com.hiddify.hiddify.sonar.SonarChannelMonitor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -56,6 +61,7 @@ class BoxService(
 
     companion object {
         private const val TAG = "A/BoxService"
+        private const val AUTOMATIC_RESTART = "app.sonar.vpn.AUTOMATIC_RESTART"
 
         // The running service's platform interface. The core keeps one per process, and the front
         // core's setup would replace it with null, so MethodHandler passes this one instead.
@@ -96,16 +102,19 @@ class BoxService(
             return
         }
 
-        fun start() {
+        fun start(automaticRestart: Boolean = false) {
             val intent = runBlocking {
                 withContext(Dispatchers.IO) {
                     Intent(Application.application, Settings.serviceClass())
+                        .putExtra(AUTOMATIC_RESTART, automaticRestart)
                 }
             }
             ContextCompat.startForegroundService(Application.application, intent)
         }
 
         fun stop() {
+            // Persist user intent before a process death can race the stop broadcast.
+            Settings.startedByUser = false
             Application.application.sendBroadcast(
                     Intent(Action.SERVICE_CLOSE).setPackage(
                             Application.application.packageName
@@ -124,6 +133,9 @@ class BoxService(
 //    private var boxService: BoxService? = null
     private var commandServer: CommandServer? = null
     private var receiverRegistered = false
+    private val serviceLifecycle = SonarServiceLifecycle()
+    private var startupJob: Job? = null
+    private var channelMonitorJob: Job? = null
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -143,11 +155,19 @@ class BoxService(
 
 
     private var activeProfileName = ""
-    private suspend fun startService() {
+    private fun ensureStartupCurrent(generation: Long) {
+        if (!serviceLifecycle.isCurrent(generation) || !Settings.startedByUser) {
+            throw CancellationException("VPN startup superseded by a stop or a new connection")
+        }
+    }
+
+    private suspend fun startService(generation: Long) {
         try {
+            ensureStartupCurrent(generation)
             status.postValue(Status.Starting)
             Log.d(TAG, "starting service")
             withContext(Dispatchers.Main) {
+                ensureStartupCurrent(generation)
                 notification.show(activeProfileName, R.string.status_starting)
             }
 
@@ -166,7 +186,9 @@ class BoxService(
                 }
             }
 
+            ensureStartupCurrent(generation)
             DefaultNetworkMonitor.start()
+            ensureStartupCurrent(generation)
             Libbox.setMemoryLimit(!Settings.disableMemoryLimit)
             activePlatformInterface = platformInterface
             val newService = try {
@@ -185,15 +207,19 @@ class BoxService(
 
 //                Libbox.newService(content,platformInterface)
 
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                ensureStartupCurrent(generation)
                 stopAndAlert(Alert.CreateService, e.message)
                 return
             }
-            status.postValue(Status.Started)
+            ensureStartupCurrent(generation)
 
             if (Settings.startCoreAfterStartingService){
                 Mobile.start("","")
                 }
+            ensureStartupCurrent(generation)
 //            if (delayStart) {
 //                delay(1000L)
 //            }
@@ -204,12 +230,19 @@ class BoxService(
 
 
             withContext(Dispatchers.Main) {
+                ensureStartupCurrent(generation)
+                status.value = Status.Started
                 notification.show(activeProfileName, R.string.status_started)
+                channelMonitorJob?.cancel()
+                channelMonitorJob = GlobalScope.launch(Dispatchers.IO) { SonarChannelMonitor(service).run() }
             }
             notification.start()
             // Sonar: пока VPN работает, обновления приходят сами
             SonarUpdate.startLoop(service)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            ensureStartupCurrent(generation)
             stopAndAlert(Alert.StartService, e.message)
             return
         }
@@ -222,28 +255,16 @@ class BoxService(
     }
 
     suspend fun serviceReload0() {
-        notification.close()
-        status.postValue(Status.Starting)
-
-        val pfd = fileDescriptor
-        if (pfd != null) {
-            pfd.close()
+        val generation = serviceLifecycle.current()
+        serviceLifecycle.start(generation) {
+            if (!Settings.startedByUser || status.value != Status.Started) return@start
+            notification.close()
+            status.postValue(Status.Starting)
+            fileDescriptor?.close()
             fileDescriptor = null
+            Mobile.stop()
+            startService(generation)
         }
-        
-//        boxService?.apply {
-//            runCatching {
-//                close()
-//            }.onFailure {
-//                writeLog("service: error when closing: $it")
-//            }
-//            Seq.destroyRef(refnum)
-//        }
-        Mobile.stop()
-//        boxService = null
-        
-            startService()
-        
     }
 
     fun getSystemProxyStatus(): SystemProxyStatus {
@@ -271,7 +292,13 @@ class BoxService(
     }
 
     private fun stopService() {
-        if (status.value == Status.Stopped) return
+        Settings.startedByUser = false
+        serviceLifecycle.invalidate()
+        startupJob?.cancel()
+        startupJob = null
+        channelMonitorJob?.cancel()
+        channelMonitorJob = null
+        if (status.value == Status.Stopped || status.value == Status.Stopping) return
         status.value = Status.Stopping
         SonarUpdate.stopLoop()
         if (receiverRegistered) {
@@ -280,6 +307,7 @@ class BoxService(
         }
         notification.close()
         GlobalScope.launch(Dispatchers.IO) {
+            serviceLifecycle.stop {
             val pfd = fileDescriptor
             if (pfd != null) {
                 pfd.close()
@@ -312,6 +340,7 @@ class BoxService(
                 service.stopSelf()
             }
             notification.close()
+            }
         }
     }
 
@@ -332,8 +361,16 @@ class BoxService(
 
     @OptIn(DelicateCoroutinesApi::class)
     @Suppress("SameReturnValue")
-    internal fun onStartCommand(): Int {
-        if (status.value != Status.Stopped) return Service.START_NOT_STICKY
+    internal fun onStartCommand(intent: Intent?): Int {
+        val systemRestart = intent == null || intent.getBooleanExtra(AUTOMATIC_RESTART, false)
+        if (!shouldStartSonarService(systemRestart, Settings.startedByUser)) {
+            if (status.value == Status.Stopped) service.stopSelf() else stopService()
+            return Service.START_NOT_STICKY
+        }
+        if (status.value != Status.Stopped) return Service.START_STICKY
+        Settings.startedByUser = true
+        if (systemRestart) Settings.startCoreAfterStartingService = true
+        val generation = serviceLifecycle.beginStart()
         status.value = Status.Starting
 
         if (!receiverRegistered) {
@@ -346,18 +383,21 @@ class BoxService(
             receiverRegistered = true
         }
 
-        GlobalScope.launch(Dispatchers.IO) {
-            Settings.startedByUser = true
-            initialize()
+        startupJob = GlobalScope.launch(Dispatchers.IO) {
+            serviceLifecycle.start(generation) {
+                ensureStartupCurrent(generation)
+                initialize()
+                ensureStartupCurrent(generation)
 //            try {
 //                startCommandServer()
 //            } catch (e: Exception) {
 //                stopAndAlert(Alert.StartCommandServer, e.message)
 //                return@launch
 //            }
-            startService()
+                startService(generation)
+            }
         }
-        return Service.START_NOT_STICKY
+        return Service.START_STICKY
     }
 
     fun onBind(intent: Intent): IBinder {
@@ -365,6 +405,9 @@ class BoxService(
     }
 
     fun onDestroy() {
+        serviceLifecycle.invalidate()
+        startupJob?.cancel()
+        channelMonitorJob?.cancel()
         if (activePlatformInterface === platformInterface) activePlatformInterface = null
         binder.close()
     }

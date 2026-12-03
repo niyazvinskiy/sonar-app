@@ -11,6 +11,7 @@ import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/sonar/sonar.dart';
 import 'package:hiddify/sonar/sonar_connection_recovery.dart';
+import 'package:hiddify/sonar/sonar_release_selection.dart';
 import 'package:hiddify/sonar/sonar_update_io.dart';
 import 'package:hiddify/sonar/sonar_windows.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
@@ -116,8 +117,8 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
       if (latest <= current) return;
 
       final page = release['html_url'] as String? ?? 'https://github.com/${Sonar.repo}/releases/latest';
-      final assets = (release['assets'] as List? ?? const []).cast<Map<dynamic, dynamic>>();
-      final asset = assets.where((a) => a['name'] == _assetName).firstOrNull;
+      final name = _assetName;
+      final asset = name == null ? null : sonarReleaseAsset(release, name);
       if (asset == null) {
         // файлы прикладываются к выпуску не мгновенно: это ещё не ошибка
         _log.info('в выпуске $tag пока нет $_assetName, проверю через 15 минут');
@@ -176,15 +177,22 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
   }
 
   Future<Map<String, dynamic>?> _latestRelease() async {
+    final assetName = _assetName;
+    if (assetName == null) return null;
     for (final viaSonar in _routes) {
       final dio = _dio(viaSonar: viaSonar);
       try {
-        final r = await dio.get<dynamic>(
-          'https://api.github.com/repos/${Sonar.repo}/releases/latest',
-          options: Options(headers: {'Accept': 'application/vnd.github+json'}),
+        return await findSonarRelease(
+          assetName: assetName,
+          fetch: (path) async {
+            final r = await dio.get<dynamic>(
+              'https://api.github.com/repos/${Sonar.repo}$path',
+              options: Options(headers: {'Accept': 'application/vnd.github+json'}),
+            );
+            if (r.statusCode != 200) throw HttpException('GitHub ответил ${r.statusCode}');
+            return r.data;
+          },
         );
-        if (r.statusCode == 200 && r.data is Map) return (r.data as Map).cast<String, dynamic>();
-        _log.warning('releases/latest ответил ${r.statusCode}');
       } catch (e) {
         _log.warning('releases/latest ${viaSonar ? 'через Sonar' : 'напрямую'}: $e');
       } finally {

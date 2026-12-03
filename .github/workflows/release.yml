@@ -8,6 +8,10 @@ on:
       windows-only:
         type: boolean
         default: true
+      skip-optional-desktop:
+        description: Build the required Windows and Android packages without Linux or macOS
+        type: boolean
+        default: false
   push:
     tags:
       # Теги Hiddify (v1.0.0 и дальше) уже есть в форке, поэтому у Sonar свой префикс
@@ -26,4 +30,5 @@ jobs:
       upload-artifact: true
       tag-name: "${{ github.event_name == 'workflow_dispatch' && inputs.tag-name || github.ref_name }}"
       windows-only: ${{ github.event_name == 'workflow_dispatch' && inputs.windows-only || false }}
+      skip-optional-desktop: ${{ github.event_name == 'workflow_dispatch' && inputs.skip-optional-desktop || false }}
       channel: "${{ github.event_name == 'workflow_dispatch' && 'prod' || github.ref_type == 'tag' && endsWith(github.ref_name, 'dev') && 'dev' || github.ref_type != 'tag' && 'dev' || 'prod' }}"

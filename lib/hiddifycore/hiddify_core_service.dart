@@ -380,7 +380,10 @@ class HiddifyCoreService with InfraLogger {
     return TaskEither(() async {
       loggy.debug("url test");
       try {
-        final res = await core.bgClient.urlTest(UrlTestRequest(tag: tag));
+        final res = await core.bgClient.urlTest(
+          UrlTestRequest(tag: tag),
+          options: CallOptions(timeout: const Duration(seconds: 10)),
+        );
         if (res.code != ResponseCode.OK) return left("${res.code} ${res.message}");
 
         return right(unit);

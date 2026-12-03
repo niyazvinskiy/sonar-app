@@ -78,8 +78,8 @@ class App extends HookConsumerWidget with WidgetsBindingObserver, PresLogger {
                 supportedLocales: AppLocaleUtils.supportedLocales,
                 localizationsDelegates: GlobalMaterialLocalizations.delegates,
                 debugShowCheckedModeBanner: false,
-                // Sonar: интерфейс всегда ночной, светлой темы у него нет
-                themeMode: ThemeMode.dark,
+                // Keep the Sonar palette consistent across the home screen and settings.
+                themeMode: ThemeMode.light,
                 theme: theme.lightTheme(lightColorScheme),
                 darkTheme: theme.darkTheme(darkColorScheme),
                 title: Constants.appName,

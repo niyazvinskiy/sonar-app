@@ -19,13 +19,13 @@ abstract class Sonar {
   /// Где стоит сервер: показывается на главном экране в сети
   static const serverCity = 'Хельсинки';
 
-  /// Цвета сайта и прототипа: ночная вода, туман, бумага.
-  static const night0 = 0xFF070B16;
-  static const night1 = 0xFF0E1630;
-  static const night2 = 0xFF1E2D4A;
-  static const mist = 0xFFDDE2E8;
-  static const feather = 0xFFAEB6C2;
-  static const paper = 0xFFF6F7F9;
+  /// Shared colors for legacy screens; the home uses SonarPalette.
+  static const night0 = 0xFFEEF2F7;
+  static const night1 = 0xFFFFFFFF;
+  static const night2 = 0xFFE3EDF9;
+  static const mist = 0xFF34495E;
+  static const feather = 0xFF526478;
+  static const paper = 0xFF152332;
 
   static String get platform => Platform.isWindows
       ? 'windows'

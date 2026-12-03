@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:hiddify/sonar/sonar.dart';
+
 import 'package:hiddify/sonar/sonar_aurora.dart';
 import 'package:hiddify/sonar/sonar_sphere.dart';
 import 'package:hiddify/sonar/sonar_style.dart';
@@ -50,7 +50,7 @@ class SonarHomeData {
   bool get connected => sphere == SphereState.connected;
 }
 
-class SonarHomeView extends StatelessWidget {
+class SonarHomeView extends HookWidget {
   const SonarHomeView({
     super.key,
     required this.data,
@@ -59,97 +59,193 @@ class SonarHomeView extends StatelessWidget {
     this.onMode,
     this.onChannel,
     this.onRetryKey,
+    this.onSettings,
   });
-
   final SonarHomeData data;
   final Widget? banner;
   final VoidCallback? onTap;
   final ValueChanged<bool>? onMode;
   final VoidCallback? onChannel;
   final VoidCallback? onRetryKey;
+  final VoidCallback? onSettings;
 
   @override
   Widget build(BuildContext context) {
-    final mood = SonarMood.of(data.sphere);
+    final controller = useScrollController();
     return SonarAurora(
-      mood: mood,
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 760;
-            final compact = !wide && constraints.maxHeight < 700;
-            final connection = _ConnectionStage(
-              data: data,
-              mood: mood,
-              compact: compact,
-              wide: wide,
-              onTap: onTap,
-              onRetryKey: onRetryKey,
-            );
-            final details = Column(
+      mood: SonarMood.of(data.sphere),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final wide = bounds.maxWidth >= 800;
+          final hero = _ConnectionStage(data: data, wide: wide, onTap: onTap, onRetryKey: onRetryKey);
+          final details = Padding(
+            padding: EdgeInsets.fromLTRB(24, wide ? 28 : 0, 24, 28),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                _ConnectionCard(data: data, onTap: data.channelEnabled ? onChannel : null),
+                const SizedBox(height: 24),
                 const Text('Маршрут', style: SonarText.item),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 SonarModeSwitch(smart: data.smart, onChanged: onMode),
-                const SizedBox(height: 12),
-                _ChannelRow(data: data, onTap: data.channelEnabled ? onChannel : null),
-                const SizedBox(height: 28),
+                const SizedBox(height: 20),
                 _Session(data: data),
               ],
-            );
-            return SingleChildScrollView(
-              key: const ValueKey('sonar-home-scroll'),
-              padding: EdgeInsets.fromLTRB(wide ? 40 : 24, 64, wide ? 40 : 24, 28),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1060),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (banner != null) ...[banner!, const SizedBox(height: 12)],
-                      if (wide)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 28),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: connection),
-                              const SizedBox(width: 40),
-                              SizedBox(width: 340, child: details),
-                            ],
-                          ),
-                        )
-                      else ...[
-                        connection,
-                        const SizedBox(height: 28),
-                        details,
+            ),
+          );
+          return Stack(
+            children: [
+              SingleChildScrollView(
+                controller: controller,
+                key: const ValueKey('sonar-home-scroll'),
+                padding: EdgeInsets.only(
+                  top: wide
+                      ? 80
+                      : (MediaQuery.paddingOf(context).top > 0 ? MediaQuery.paddingOf(context).top + 20 : 68),
+                  bottom: 112 + MediaQuery.paddingOf(context).bottom,
+                ),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1100),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (banner != null) Padding(padding: const EdgeInsets.all(16), child: banner),
+                        if (wide)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(36),
+                              child: ColoredBox(
+                                color: SonarPalette.canvas,
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: hero),
+                                    Expanded(child: details),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                        else ...[
+                          hero,
+                          ColoredBox(color: SonarPalette.canvas, child: details),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
-            );
-          },
-        ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: _BottomPills(
+                  onHome: () {
+                    if (controller.hasClients) {
+                      controller.animateTo(
+                        0,
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                  onChannel: data.channelEnabled ? onChannel : null,
+                  onMode: onMode == null ? null : () => onMode!(!data.smart),
+                  onSettings: onSettings,
+                  smart: data.smart,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-class _ConnectionStage extends StatelessWidget {
-  const _ConnectionStage({
-    required this.data,
-    required this.mood,
-    required this.compact,
-    required this.wide,
-    this.onTap,
-    this.onRetryKey,
-  });
+class _BottomPills extends StatelessWidget {
+  const _BottomPills({this.onHome, this.onChannel, this.onMode, this.onSettings, required this.smart});
+  final VoidCallback? onHome;
+  final VoidCallback? onChannel;
+  final VoidCallback? onMode;
+  final VoidCallback? onSettings;
+  final bool smart;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: EdgeInsets.fromLTRB(20, 32, 20, 16 + MediaQuery.paddingOf(context).bottom),
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0x003279F5), Color(0xD93279F5), SonarPalette.blue],
+        stops: [0, .45, 1],
+      ),
+    ),
+    child: Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 430),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            if (MediaQuery.textScalerOf(context).scale(13) > 18)
+              _NavPill(icon: Icons.home_outlined, tooltip: 'Главная', onTap: onHome, active: true)
+            else
+              TextButton.icon(
+                onPressed: onHome,
+                style: TextButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: SonarPalette.ink,
+                  minimumSize: const Size(48, 52),
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  textStyle: SonarText.item.copyWith(fontSize: 13),
+                ),
+                icon: const Icon(Icons.home_outlined, size: 23),
+                label: const Text('Главная'),
+              ),
+            _NavPill(icon: Icons.hub_outlined, tooltip: 'Выбрать канал', onTap: onChannel),
+            _NavPill(
+              icon: Icons.bolt_rounded,
+              tooltip: smart ? 'Включить всё через Sonar' : 'Включить умный режим',
+              onTap: onMode,
+            ),
+            _NavPill(icon: Icons.tune_rounded, tooltip: 'Настройки', onTap: onSettings),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
+class _NavPill extends StatelessWidget {
+  const _NavPill({required this.icon, required this.tooltip, this.onTap, this.active = false});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final bool active;
+  @override
+  Widget build(BuildContext context) => IconButton(
+    onPressed: onTap,
+    tooltip: tooltip,
+    icon: Icon(icon, size: 24),
+    style: IconButton.styleFrom(
+      foregroundColor: active ? SonarPalette.ink : Colors.white,
+      disabledForegroundColor: const Color(0xFF355481),
+      backgroundColor: active ? Colors.white : Colors.white.withValues(alpha: .18),
+      minimumSize: const Size(50, 52),
+      side: BorderSide(color: Colors.white.withValues(alpha: .55)),
+    ),
+  );
+}
+
+class _ConnectionStage extends StatelessWidget {
+  const _ConnectionStage({required this.data, required this.wide, this.onTap, this.onRetryKey});
   final SonarHomeData data;
-  final SonarMood mood;
-  final bool compact;
   final bool wide;
   final VoidCallback? onTap;
   final VoidCallback? onRetryKey;
@@ -163,122 +259,211 @@ class _ConnectionStage extends StatelessWidget {
       SphereState.idle => 'Подключить',
     };
     final available = data.tappable ? onTap : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final largeText = MediaQuery.textScalerOf(context).scale(16) > 22;
+    final buttonSize = wide ? 220.0 : 176.0;
+    return Stack(
       children: [
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            data.title,
-            textAlign: TextAlign.center,
-            style: SonarText.title.copyWith(fontSize: wide ? 34 : 28),
+        if (wide)
+          const Positioned.fill(
+            child: DecoratedBox(decoration: BoxDecoration(gradient: SonarPalette.hero)),
           ),
-        ),
-        if (data.subtitle.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text(data.subtitle, textAlign: TextAlign.center, style: SonarText.body),
-        ],
-        Center(
-          child: ExcludeSemantics(
-            child: SonarSphere(
-              state: data.sphere,
-              mood: mood,
-              onTap: available,
-              size: wide
-                  ? 310
-                  : compact
-                  ? 160
-                  : 220,
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: buttonSize / 2 + 72 + (data.canRetryKey ? 54 : 0),
+          child: const DecoratedBox(
+            decoration: BoxDecoration(
+              color: SonarPalette.canvas,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(42)),
             ),
           ),
         ),
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 190, maxWidth: 320),
-            child: FilledButton.icon(
-              onPressed: available,
-              style: FilledButton.styleFrom(
-                foregroundColor: const Color(Sonar.night0),
-                backgroundColor: const Color(Sonar.paper),
-                disabledBackgroundColor: const Color(0xFF26344B),
-                disabledForegroundColor: const Color(Sonar.mist),
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 15),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                textStyle: SonarText.item,
+        Padding(
+          padding: EdgeInsets.fromLTRB(24, wide ? 42 : 22, 24, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Elapsed(since: data.connected ? data.connectedSince : null, compact: largeText),
+              const SizedBox(height: 6),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  data.title,
+                  textAlign: TextAlign.center,
+                  style: SonarText.item.copyWith(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+                ),
               ),
-              icon: const Icon(Icons.power_settings_new_rounded, size: 20),
-              label: Text(action, textAlign: TextAlign.center),
-            ),
+              if (data.subtitle.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  data.subtitle,
+                  textAlign: TextAlign.center,
+                  style: SonarText.hint.copyWith(color: const Color(0xFF08243A), fontSize: 13),
+                ),
+              ],
+              SizedBox(height: wide ? 38 : 22),
+              Center(
+                child: ExcludeSemantics(
+                  child: SonarSphere(state: data.sphere, onTap: available, size: buttonSize),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Center(
+                child: FilledButton(
+                  onPressed: available,
+                  style: FilledButton.styleFrom(
+                    foregroundColor: SonarPalette.ink,
+                    backgroundColor: Colors.transparent,
+                    disabledForegroundColor: SonarPalette.muted,
+                    disabledBackgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    textStyle: SonarText.item,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: Text(action, textAlign: TextAlign.center),
+                ),
+              ),
+              if (data.canRetryKey)
+                TextButton(
+                  onPressed: onRetryKey,
+                  child: Text(data.retryLabel, textAlign: TextAlign.center),
+                ),
+            ],
           ),
         ),
-        if (data.canRetryKey) ...[
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: onRetryKey,
-            child: Text(data.retryLabel, textAlign: TextAlign.center),
-          ),
-        ],
       ],
     );
   }
+}
+
+class _ConnectionCard extends StatelessWidget {
+  const _ConnectionCard({required this.data, this.onTap});
+  final SonarHomeData data;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(28),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFC1F1F4), Color(0xFF65CDEB), Color(0xFF1466D8), Color(0xFF2B6FCC)],
+        stops: [0, .25, .58, 1],
+      ),
+      border: Border.all(color: Colors.white, width: 1.5),
+      boxShadow: const [BoxShadow(color: Color(0x17326DA8), offset: Offset(0, 12), blurRadius: 22)],
+    ),
+    child: Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(28),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.hub_outlined, color: Color(0xFF123D64), size: 25),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      data.channelEnabled ? data.channel : 'Канал пока недоступен',
+                      style: SonarText.title.copyWith(fontSize: 25, color: const Color(0xFF123D64)),
+                    ),
+                  ),
+                  if (onTap != null) const Icon(Icons.arrow_forward_rounded, color: Color(0xFF123D64), size: 20),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                data.channelEnabled
+                    ? 'Канал Sonar${data.connected && data.ping > 0 ? ' · ${data.ping} мс' : ''}'
+                    : 'Появится после получения ключа',
+                style: SonarText.hint.copyWith(color: const Color(0xFF123D64)),
+              ),
+              const SizedBox(height: 30),
+              LayoutBuilder(
+                builder: (context, bounds) {
+                  final stacked = MediaQuery.textScalerOf(context).scale(14) > 21;
+                  Widget measure(IconData icon, String name, int speed) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(icon, size: 15, color: Colors.white),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(name, style: SonarText.hint.copyWith(color: Colors.white)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        data.connected ? sonarSpeed(speed) : '—',
+                        style: SonarText.value.copyWith(color: Colors.white, fontSize: 20),
+                      ),
+                    ],
+                  );
+                  if (stacked) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        measure(Icons.south_rounded, 'Загрузка', data.down),
+                        const SizedBox(height: 16),
+                        measure(Icons.north_rounded, 'Отдача', data.up),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: measure(Icons.south_rounded, 'Загрузка', data.down)),
+                      const SizedBox(width: 16),
+                      Expanded(child: measure(Icons.north_rounded, 'Отдача', data.up)),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Session extends StatelessWidget {
   const _Session({required this.data});
   final SonarHomeData data;
-
   @override
-  Widget build(BuildContext context) {
-    Widget measurement(String label, Widget value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 11),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: Text(label, style: SonarText.body)),
-          const SizedBox(width: 12),
-          Flexible(child: value),
-        ],
-      ),
-    );
-    Widget value(String text) => Text(text, textAlign: TextAlign.end, style: SonarText.value);
-    final connected = data.connected;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            const Expanded(child: Text('Текущий сеанс', style: SonarText.item)),
-            if (connected) ...[
-              const SizedBox(width: 8),
-              const Icon(Icons.circle, size: 6, color: Color(Sonar.mist)),
-              const SizedBox(width: 6),
-              const Text('В сети', style: SonarText.hint),
-            ],
-          ],
-        ),
-        const SizedBox(height: 10),
-        const Divider(height: 1, color: Color(0xFF314054)),
-        measurement('Время в сети', connected ? _Elapsed(since: data.connectedSince) : value('—')),
-        measurement('Задержка', value(connected && data.ping > 0 ? '${data.ping} мс' : '—')),
-        measurement('Загрузка', value(connected ? sonarSpeed(data.down) : '—')),
-        measurement('Отдача', value(connected ? sonarSpeed(data.up) : '—')),
-        const Divider(height: 1, color: Color(0xFF314054)),
-        const SizedBox(height: 10),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Text('Текущий сеанс', style: SonarText.item),
+      const SizedBox(height: 6),
+      if (data.connected) ...[
+        if (data.ping > 0) Text('${data.ping} мс', style: SonarText.value),
+        const SizedBox(height: 6),
         Text(
-          connected
-              ? 'За сеанс: получено ${sonarBytes(data.downTotal)}, отправлено ${sonarBytes(data.upTotal)}'
-              : 'Показатели появятся после подключения.',
+          'За сеанс: получено ${sonarBytes(data.downTotal)}, отправлено ${sonarBytes(data.upTotal)}',
           style: SonarText.hint,
         ),
-      ],
-    );
-  }
+      ] else
+        const Text('Показатели появятся после подключения.', style: SonarText.hint),
+    ],
+  );
 }
 
 class _Elapsed extends HookWidget {
-  const _Elapsed({required this.since});
+  const _Elapsed({required this.since, this.compact = false});
   final DateTime? since;
-
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     final tick = useState(0);
@@ -287,8 +472,22 @@ class _Elapsed extends HookWidget {
       final timer = Timer.periodic(const Duration(seconds: 1), (_) => tick.value++);
       return timer.cancel;
     }, [since]);
-    final elapsed = since == null ? null : DateTime.now().difference(since!);
-    return Text(elapsed == null ? '—' : sonarElapsed(elapsed), style: SonarText.value);
+    final elapsed = since == null ? Duration.zero : DateTime.now().difference(since!);
+    final duration = elapsed.isNegative ? Duration.zero : elapsed;
+    final hours = duration.inHours.toString().padLeft(2, '0');
+    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return Text(
+      '$hours:$minutes:$seconds',
+      textAlign: TextAlign.center,
+      style: SonarText.value.copyWith(
+        color: Colors.white,
+        fontSize: compact ? 38 : 62,
+        fontWeight: FontWeight.w400,
+        height: 1.1,
+        letterSpacing: -1.5,
+      ),
+    );
   }
 }
 
@@ -296,7 +495,6 @@ class SonarModeSwitch extends StatelessWidget {
   const SonarModeSwitch({super.key, required this.smart, this.onChanged});
   final bool smart;
   final ValueChanged<bool>? onChanged;
-
   @override
   Widget build(BuildContext context) {
     Widget option(bool value, String title) {
@@ -307,11 +505,11 @@ class SonarModeSwitch extends StatelessWidget {
           child: TextButton(
             onPressed: onChanged == null || selected ? null : () => onChanged!(value),
             style: TextButton.styleFrom(
-              foregroundColor: selected ? const Color(Sonar.night0) : const Color(Sonar.mist),
-              disabledForegroundColor: selected ? const Color(Sonar.night0) : const Color(Sonar.feather),
-              backgroundColor: selected ? const Color(Sonar.paper) : Colors.transparent,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+              foregroundColor: selected ? SonarPalette.blueDeep : SonarPalette.muted,
+              disabledForegroundColor: selected ? SonarPalette.blueDeep : SonarPalette.muted,
+              backgroundColor: selected ? Colors.white : Colors.transparent,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+              shape: const StadiumBorder(),
               textStyle: SonarText.item.copyWith(fontSize: 14),
             ),
             child: Text(title, textAlign: TextAlign.center),
@@ -325,7 +523,7 @@ class SonarModeSwitch extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.all(4),
-          decoration: sonarGlass(radius: 13),
+          decoration: BoxDecoration(color: const Color(0xFFDCE6F1), borderRadius: BorderRadius.circular(32)),
           child: Row(
             children: [option(true, 'Умный режим'), const SizedBox(width: 4), option(false, 'Всё через Sonar')],
           ),
@@ -340,43 +538,4 @@ class SonarModeSwitch extends StatelessWidget {
       ],
     );
   }
-}
-
-class _ChannelRow extends StatelessWidget {
-  const _ChannelRow({required this.data, this.onTap});
-  final SonarHomeData data;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: const Color(0xFF101B2B),
-    borderRadius: BorderRadius.circular(12),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            const Icon(Icons.graphic_eq_rounded, size: 20, color: Color(Sonar.mist)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Канал', style: SonarText.hint),
-                  const SizedBox(height: 2),
-                  Text(data.channelEnabled ? data.channel : 'Появится после получения ключа', style: SonarText.item),
-                ],
-              ),
-            ),
-            if (onTap != null) ...[
-              const SizedBox(width: 8),
-              const Icon(Icons.chevron_right_rounded, size: 20, color: Color(Sonar.feather)),
-            ],
-          ],
-        ),
-      ),
-    ),
-  );
 }

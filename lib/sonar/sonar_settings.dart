@@ -5,7 +5,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/gen/assets.gen.dart';
-import 'package:hiddify/sonar/sonar.dart';
+
 import 'package:hiddify/sonar/sonar_aurora.dart';
 import 'package:hiddify/sonar/sonar_style.dart';
 import 'package:hiddify/sonar/sonar_updater.dart';
@@ -59,13 +59,13 @@ class SonarSettingsGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = <Widget>[];
     for (var i = 0; i < children.length; i++) {
-      if (i > 0) items.add(const Divider(indent: 56, endIndent: 18, height: 1, color: Color(0xFF29364A)));
+      if (i > 0) items.add(const Divider(indent: 56, endIndent: 18, height: 1, color: SonarPalette.line));
       items.add(children[i]);
     }
     return DecoratedBox(
-      decoration: sonarGlass(radius: 14),
+      decoration: sonarGlass(radius: 24),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(24),
         child: Material(
           type: MaterialType.transparency,
           child: Column(mainAxisSize: MainAxisSize.min, children: items),
@@ -82,7 +82,7 @@ class SonarSettingsTile extends StatelessWidget {
     required this.icon,
     required this.title,
     this.subtitle,
-    this.tint = const Color(0xFF7C8CFF),
+    this.tint = SonarPalette.blueDeep,
     this.trailing,
     this.onTap,
   });
@@ -102,11 +102,11 @@ class SonarSettingsTile extends StatelessWidget {
     horizontalTitleGap: 14,
     leading: Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Icon(icon, size: 22, color: const Color(Sonar.mist)),
+      child: Icon(icon, size: 22, color: SonarPalette.muted),
     ),
     title: Text(title, style: SonarText.item),
     subtitle: subtitle == null ? null : Text(subtitle!, style: SonarText.hint),
-    trailing: trailing ?? Icon(Icons.chevron_right_rounded, color: const Color(Sonar.feather).withValues(alpha: .6)),
+    trailing: trailing ?? Icon(Icons.chevron_right_rounded, color: SonarPalette.muted.withValues(alpha: .6)),
   );
 }
 
@@ -151,7 +151,7 @@ class SonarAppCard extends HookConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0xFF314054))),
+        border: Border(bottom: BorderSide(color: SonarPalette.line)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

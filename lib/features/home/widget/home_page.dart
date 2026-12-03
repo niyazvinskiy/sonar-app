@@ -1,5 +1,6 @@
 import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
@@ -21,18 +22,23 @@ class HomePage extends HookConsumerWidget {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        foregroundColor: const Color(Sonar.paper),
+        foregroundColor: Colors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: const Color(0xFF3279F5),
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
         titleSpacing: 20,
         title: Row(
           children: [
             Assets.images.logo.svg(height: 26),
             const Gap(10),
             const Text(
-              'SONAR',
-              style: TextStyle(fontFamily: 'Jost', fontSize: 14, fontWeight: FontWeight.w500, letterSpacing: 3.2),
+              'Sonar',
+              style: TextStyle(fontFamily: 'Jost', fontSize: 24, fontWeight: FontWeight.w600),
             ),
             const Gap(10),
-            const AppVersionLabel(),
+            const Flexible(child: AppVersionLabel(color: Color(0xFF08243A))),
           ],
         ),
         actions: [
@@ -50,7 +56,9 @@ class HomePage extends HookConsumerWidget {
 }
 
 class AppVersionLabel extends HookConsumerWidget {
-  const AppVersionLabel({super.key});
+  const AppVersionLabel({super.key, this.color});
+
+  final Color? color;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -66,7 +74,9 @@ class AppVersionLabel extends HookConsumerWidget {
       child: Text(
         version,
         textDirection: TextDirection.ltr,
-        style: theme.textTheme.bodySmall?.copyWith(color: const Color(Sonar.feather).withValues(alpha: .7)),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodySmall?.copyWith(color: color ?? const Color(Sonar.feather).withValues(alpha: .7)),
       ),
     );
   }

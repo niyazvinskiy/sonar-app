@@ -6,7 +6,7 @@
 
 adaptive
 
-Sonar is a native Flutter application with Windows, macOS, Linux, Android and iOS source targets. The approved work recorded here is Windows first; the connection desk adapts to window width rather than adopting web page conventions. This record does not assert that every platform has been built or verified for this release.
+Sonar is a native Flutter application with Windows, macOS, Linux, Android and iOS source targets. The current visual work is mobile first with an adaptive Windows layout; connection controls adapt to window width rather than adopting web page conventions. This record does not assert that every platform has been built or verified for this release.
 
 ## Users
 
@@ -35,7 +35,7 @@ Provide access through the existing Sonar VPN core with a clear connection actio
 
 ## Brand Commitments
 
-The user approved preserving the Sonar name, dark night-water identity, Jost typography and signature pearl drop while substantially refreshing home and settings. The current surface direction is recorded in `.impeccable/surfaces/windows-connection.md`. UI copy is primarily Russian in the reviewed surface, with familiar action labels and concrete recovery guidance.
+On December 2 the user explicitly selected the Vepeen reference (docs/reference/vepeen-reference.png), superseding the earlier dark night-water and pearl-drop identity. Preserve the Sonar name, bundled Jost typography and actual private VPN behavior. The new material system uses sky blue, glass-blue power and traffic controls, white rounded panels and floating bottom pills. Do not copy fictional countries, paid plans or subscriptions from the reference. The current surface direction is recorded in `.impeccable/surfaces/windows-connection.md`. UI copy is primarily Russian in the reviewed surface, with familiar action labels and concrete recovery guidance.
 
 ## Evidence on Hand
 
@@ -56,4 +56,4 @@ The user approved preserving the Sonar name, dark night-water identity, Jost typ
 
 ## Accessibility & Inclusion
 
-The approved requirements include small Windows windows, enlarged text and reduced motion. Essential connection and route actions must remain reachable by scrolling. Native buttons, switches, focus behavior and icon affordances should remain usable by keyboard. Text communicates state in addition to the drop's color; the connection status is a live semantic region and the ornamental duplicate drop action is excluded from semantics.
+The approved requirements include small Windows windows, Android-sized viewports, enlarged text and reduced motion. Essential connection and route actions must remain reachable by scrolling. Native buttons, switches, focus behavior and icon affordances should remain usable by keyboard. Text communicates state in addition to the drop's color; the connection status is a live semantic region and the ornamental duplicate drop action is excluded from semantics.

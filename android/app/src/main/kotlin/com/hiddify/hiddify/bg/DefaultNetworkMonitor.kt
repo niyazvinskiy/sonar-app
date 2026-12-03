@@ -1,36 +1,34 @@
 package com.hiddify.hiddify.bg
 
 import android.net.Network
-import android.os.Build
-import com.hiddify.hiddify.Application
 import com.hiddify.core.libbox.InterfaceUpdateListener
-import com.hiddify.hiddify.constant.Bugs
-
-
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
+import com.hiddify.hiddify.sonar.reportSonarInterface
 import java.net.NetworkInterface
 
 object DefaultNetworkMonitor {
 
+    @Volatile
     var defaultNetwork: Network? = null
+        private set
+    private var defaultInterfaceName: String? = null
     private var listener: InterfaceUpdateListener? = null
 
     suspend fun start() {
-        DefaultNetworkListener.start(this) {
-            defaultNetwork = it
-            checkDefaultInterfaceUpdate(it)
+        defaultNetwork = null
+        defaultInterfaceName = null
+        DefaultNetworkListener.start(this) { network, name ->
+            defaultNetwork = network
+            defaultInterfaceName = name
+            checkDefaultInterfaceUpdate(network, name)
         }
-        defaultNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Application.connectivity.activeNetwork
-        } else {
-            DefaultNetworkListener.get()
-        }
+        // The listener requests the underlying (non-VPN) network. activeNetwork
+        // can still refer to a VPN being replaced during a restart.
     }
 
     suspend fun stop() {
         DefaultNetworkListener.stop(this)
+        defaultNetwork = null
+        defaultInterfaceName = null
     }
 
     suspend fun require(): Network {
@@ -43,24 +41,18 @@ object DefaultNetworkMonitor {
 
     fun setListener(listener: InterfaceUpdateListener?) {
         this.listener = listener
-        checkDefaultInterfaceUpdate(defaultNetwork)
+        checkDefaultInterfaceUpdate(defaultNetwork, defaultInterfaceName)
     }
 
-    private fun checkDefaultInterfaceUpdate(newNetwork: Network?) {
+    private fun checkDefaultInterfaceUpdate(newNetwork: Network?, interfaceName: String?) {
         val listener = listener ?: return
         if (newNetwork != null) {
-            val interfaceName =
-                (Application.connectivity.getLinkProperties(newNetwork) ?: return).interfaceName
-            for (times in 0 until 10) {
-                var interfaceIndex: Int
-                try {
-                    interfaceIndex = NetworkInterface.getByName(interfaceName).index
-                } catch (e: Exception) {
-                    Thread.sleep(100)
-                    continue
-                }
-                listener.updateDefaultInterface(interfaceName, interfaceIndex, false, false)
-            }
+            reportSonarInterface(
+                interfaceName ?: return,
+                index = { runCatching { NetworkInterface.getByName(interfaceName)?.index }.getOrNull() },
+                update = { name, index -> listener.updateDefaultInterface(name, index, false, false) },
+                retryPause = { Thread.sleep(100) },
+            )
         } else {
             listener.updateDefaultInterface("", -1, false, false)
         }

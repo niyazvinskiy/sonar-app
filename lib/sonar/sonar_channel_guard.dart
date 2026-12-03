@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
@@ -9,9 +10,8 @@ import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Порядок для автовыбора по замеру 22.10.2026 (UDP, как голос Discord, из сети
-/// Никиты): XHTTP на 443 96 мс без потерь, XHTTP на 8443 109 мс, Hysteria 193–372 мс
-/// и до 6% потерь, провайдеры притормаживают UDP до зарубежных серверов.
+/// Предпочтение между одновременно доступными каналами. Доступность определяет
+/// свежая проверка; этот порядок не вытесняет уже работающий выбранный канал.
 int _rank(OutboundInfo o) {
   final name = o.tagDisplay.isNotEmpty ? o.tagDisplay : o.tag;
   if (name.contains('Основной')) return 0;
@@ -39,17 +39,20 @@ class SonarChannelState {
 /// Ядро по умолчанию раскидывает соединения по всем каналам по очереди (round-robin)
 /// и рвёт открытые соединения при каждой смене. 22.10.2026 из-за этого пропадал голос
 /// в Discord, а задушенный провайдером канал портил каждое третье соединение. Здесь
-/// Sonar держит один канал и переходит на следующий, только когда текущий три раза
-/// подряд не ответил на проверку. На лучший канал обратно не прыгает, пока текущий
+/// Sonar держит один канал и переходит на следующий, только когда текущий два раза
+/// подряд не ответил на свежую проверку. На лучший канал обратно не прыгает, пока текущий
 /// живой: звонок и игра важнее лишних миллисекунд.
 class SonarChannelGuard extends Notifier<SonarChannelState> {
   static const _prefKey = 'sonar_channel';
-  static const _every = Duration(minutes: 1);
+  static const _every = Duration(seconds: 20);
+  static const _ackTimeout = Duration(seconds: 10);
 
   Timer? _timer;
   Timer? _firstCheck;
   Timer? _probeTimer;
+  Completer<void>? _probeCancelled;
   Completer<void>? _probeFinished;
+  Map<String, DateTime> _probeBaseline = {};
   int _fails = 0;
   bool _busy = false;
   bool _checking = false;
@@ -74,7 +77,10 @@ class SonarChannelGuard extends Notifier<SonarChannelState> {
     }, fireImmediately: true);
     ref.listen(proxiesOverviewNotifierProvider, (_, next) {
       final g = next.valueOrNull;
-      if (g != null) unawaited(_apply(g));
+      if (g != null) {
+        _completeFreshProbe(g);
+        unawaited(_apply(g));
+      }
     });
     final manual = ref.read(sharedPreferencesProvider).valueOrNull?.getString(_prefKey) ?? '';
     return SonarChannelState(auto: manual.isEmpty);
@@ -82,7 +88,9 @@ class SonarChannelGuard extends Notifier<SonarChannelState> {
 
   void _start() {
     _stop();
-    // Первая проверка вскоре после подключения, дальше раз в минуту
+    // On Android the VPN service owns automatic selection even without Flutter.
+    if (Platform.isAndroid) return;
+    // Первая проверка вскоре после подключения; незаконченные проверки не накладываются.
     _firstCheck = Timer(const Duration(seconds: 6), () => unawaited(_check()));
     _timer = Timer.periodic(_every, (_) => unawaited(_check()));
   }
@@ -91,11 +99,19 @@ class SonarChannelGuard extends Notifier<SonarChannelState> {
     _session++;
     _timer?.cancel();
     _firstCheck?.cancel();
+    _cancelProbe();
+    _fails = 0;
+  }
+
+  void _cancelProbe() {
     _probeTimer?.cancel();
+    final cancelled = _probeCancelled;
+    if (cancelled != null && !cancelled.isCompleted) cancelled.complete();
+    _probeCancelled = null;
     final finished = _probeFinished;
     if (finished != null && !finished.isCompleted) finished.complete();
     _probeFinished = null;
-    _fails = 0;
+    _probeBaseline = {};
   }
 
   String get _manual => ref.read(sharedPreferencesProvider).valueOrNull?.getString(_prefKey) ?? '';
@@ -103,6 +119,8 @@ class SonarChannelGuard extends Notifier<SonarChannelState> {
   /// Выбор из окна каналов: '' — снова автовыбор.
   Future<void> choose(String tag) async {
     _revision++;
+    _cancelProbe();
+    state = SonarChannelState(auto: tag.isEmpty, current: state.current);
     final prefs = await ref.read(sharedPreferencesProvider.future);
     if (_disposed) return;
     await prefs.setString(_prefKey, tag);
@@ -142,9 +160,16 @@ class SonarChannelGuard extends Notifier<SonarChannelState> {
         return;
       }
       final current = channels.where((o) => o.tag == g.selected).firstOrNull;
+      if (Platform.isAndroid) {
+        state = SonarChannelState(current: current?.tag ?? '');
+        return;
+      }
       // Стоит группа ядра (round-robin) или канала больше нет: берём первый по порядку
       if (current == null || force) {
-        final target = channels.firstWhere((o) => o.urlTestDelay == 0 || _valid(o), orElse: () => channels.first);
+        final target =
+            channels.where(_valid).firstOrNull ??
+            channels.where((o) => o.urlTestDelay == 0).firstOrNull ??
+            channels.first;
         if (await _select(g, target.tag) && _current(session, revision)) {
           state = SonarChannelState(current: target.tag);
         }
@@ -167,21 +192,57 @@ class SonarChannelGuard extends Notifier<SonarChannelState> {
 
   bool _current(int session, int revision) => !_disposed && session == _session && revision == _revision;
 
-  /// Give native URL tests their full timeout, including slow responding links.
-  /// Only one probe can run; a manual selection invalidates its result.
+  bool _fresh(OutboundInfo channel) {
+    final before = _probeBaseline[channel.tag];
+    return before != null && channel.hasUrlTestTime() && channel.urlTestTime.toDateTime().isAfter(before);
+  }
+
+  void _completeFreshProbe(OutboundGroup group) {
+    final finished = _probeFinished;
+    if (finished == null || finished.isCompleted || _probeBaseline.isEmpty) return;
+    final channels = sonarChannels(group);
+    if (_probeBaseline.keys.every((tag) => channels.any((o) => o.tag == tag && _fresh(o)))) {
+      finished.complete();
+    }
+  }
+
+  /// URLTest acknowledges scheduling, not completion. Native monitoring advances
+  /// urlTestTime for both success and failure and streams each result. Finish as
+  /// soon as the round is fresh; keep the existing upper bound only for pending
+  /// results so slow working links are not mistaken for failed ones.
   Future<void> _check() async {
-    if (_disposed || _checking || _busy || ref.read(connectionNotifierProvider).valueOrNull is! Connected) return;
+    if (_disposed ||
+        _checking ||
+        _busy ||
+        !state.auto ||
+        _manual.isNotEmpty ||
+        ref.read(connectionNotifierProvider).valueOrNull is! Connected) {
+      return;
+    }
     final before = ref.read(proxiesOverviewNotifierProvider).valueOrNull;
     if (before == null) return;
     _checking = true;
     final session = _session;
     final revision = _revision;
     try {
-      final result = await ref.read(proxyRepositoryProvider).urlTest(before.tag).run();
-      if (!_current(session, revision) || result.isLeft()) return;
+      // Subscribe before dispatch: a local native response can arrive before the
+      // command's acknowledgement. A timestamp copied from an old round is not
+      // evidence that the channel is still reachable.
+      _probeBaseline = {for (final o in sonarChannels(before)) o.tag: o.urlTestTime.toDateTime()};
       final finished = Completer<void>();
+      final cancelled = Completer<void>();
       _probeFinished = finished;
-      _probeTimer = Timer(const Duration(milliseconds: ConnectionConst.maxDelay + 5000), finished.complete);
+      _probeCancelled = cancelled;
+      _probeTimer = Timer(_ackTimeout, cancelled.complete);
+      final acknowledged = await Future.any<bool>([
+        ref.read(proxyRepositoryProvider).urlTest(before.tag).run().then((result) => result.isRight()),
+        cancelled.future.then((_) => false),
+      ]);
+      _probeTimer?.cancel();
+      if (!_current(session, revision) || !acknowledged) return;
+      _probeTimer = Timer(const Duration(milliseconds: ConnectionConst.maxDelay + 5000), () {
+        if (!finished.isCompleted) finished.complete();
+      });
       await finished.future;
       if (!_current(session, revision)) return;
       final g = ref.read(proxiesOverviewNotifierProvider).valueOrNull;
@@ -189,12 +250,12 @@ class SonarChannelGuard extends Notifier<SonarChannelState> {
       final channels = sonarChannels(g);
       final current = channels.where((o) => o.tag == g.selected).firstOrNull;
       if (current == null) return _apply(g);
-      if (_valid(current)) {
+      if (_fresh(current) && _valid(current)) {
         _fails = 0;
         return;
       }
-      if (++_fails < 3) return;
-      final next = channels.where((o) => o.tag != current.tag && _valid(o)).firstOrNull;
+      if (++_fails < 2) return;
+      final next = channels.where((o) => o.tag != current.tag && _fresh(o) && _valid(o)).firstOrNull;
       if (next == null) return;
       _fails = 0;
       if (_busy) return;
@@ -215,8 +276,7 @@ class SonarChannelGuard extends Notifier<SonarChannelState> {
       }
     } finally {
       _checking = false;
-      _probeTimer?.cancel();
-      _probeFinished = null;
+      _cancelProbe();
     }
   }
 }

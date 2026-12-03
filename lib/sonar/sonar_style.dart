@@ -1,8 +1,26 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:hiddify/sonar/sonar.dart';
 import 'package:hiddify/sonar/sonar_sphere.dart';
+
+/// Shared palette for the reference-led blue and porcelain Sonar interface.
+abstract class SonarPalette {
+  static const sky = Color(0xFF5BC4ED);
+  static const blue = Color(0xFF3279F5);
+  static const blueDeep = Color(0xFF1466D8);
+  static const canvas = Color(0xFFEEF2F7);
+  static const ink = Color(0xFF152332);
+  static const muted = Color(0xFF526478);
+  static const line = Color(0xFFDCE4ED);
+  static const white = Colors.white;
+  static const success = Color(0xFF16764E);
+  static const failure = Color(0xFFB32C47);
+  static const hero = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF399BC6), Color(0xFF278BDC), Color(0xFF3279F5)],
+  );
+}
 
 /// Цвет и энергия экрана: от них зависят и фон, и капля. Меняются плавно.
 @immutable
@@ -15,10 +33,10 @@ class SonarMood {
   /// 0 тишина, 1 подключено и всё течёт
   final double energy;
 
-  static const idle = SonarMood(Color(0xFF7C8CFF), Color(0xFF3B4A8F), .38);
-  static const connecting = SonarMood(Color(0xFF9AA8FF), Color(0xFFB48CFF), .7);
-  static const connected = SonarMood(Color(0xFF5EEAD4), Color(0xFF8B9CFF), 1);
-  static const failed = SonarMood(Color(0xFFFF7A90), Color(0xFF7A3358), .5);
+  static const idle = SonarMood(SonarPalette.sky, SonarPalette.blue, .38);
+  static const connecting = SonarMood(Color(0xFF63D1F2), SonarPalette.blueDeep, .7);
+  static const connected = SonarMood(Color(0xFF7DE6F4), SonarPalette.blue, 1);
+  static const failed = SonarMood(Color(0xFFDA6A83), SonarPalette.blueDeep, .5);
 
   static SonarMood of(SphereState s) => switch (s) {
     SphereState.idle => idle,
@@ -56,42 +74,42 @@ abstract class SonarText {
     fontWeight: FontWeight.w400,
     height: 1.15,
     letterSpacing: -.2,
-    color: Color(Sonar.paper),
+    color: SonarPalette.ink,
   );
-  static const body = TextStyle(fontFamily: _f, fontSize: 15, height: 1.5, color: Color(Sonar.mist));
+  static const body = TextStyle(fontFamily: _f, fontSize: 15, height: 1.5, color: SonarPalette.muted);
   static const label = TextStyle(
     fontFamily: _f,
     fontSize: 12,
     fontWeight: FontWeight.w500,
     letterSpacing: .7,
-    color: Color(Sonar.feather),
+    color: SonarPalette.muted,
   );
   static const value = TextStyle(
     fontFamily: _f,
     fontSize: 17,
     fontWeight: FontWeight.w500,
-    color: Color(Sonar.paper),
+    color: SonarPalette.ink,
     fontFeatures: [FontFeature.tabularFigures()],
   );
-  static const item = TextStyle(fontFamily: _f, fontSize: 16, fontWeight: FontWeight.w500, color: Color(Sonar.paper));
-  static const hint = TextStyle(fontFamily: _f, fontSize: 13, height: 1.35, color: Color(Sonar.feather));
+  static const item = TextStyle(fontFamily: _f, fontSize: 16, fontWeight: FontWeight.w500, color: SonarPalette.ink);
+  static const hint = TextStyle(fontFamily: _f, fontSize: 13, height: 1.35, color: SonarPalette.muted);
 }
 
 /// Тональный слой ночной воды. Выбор читается без свечения и размытия.
 BoxDecoration sonarGlass({double radius = 16, bool active = false, Color? glow}) => BoxDecoration(
   borderRadius: BorderRadius.circular(radius),
-  color: active ? const Color(0xFF24344E) : const Color(0xFF101B2B),
-  border: Border.all(color: const Color(Sonar.mist).withValues(alpha: active ? .32 : .12)),
+  color: active ? const Color(0xFFE1EDFF) : Colors.white,
+  border: Border.all(color: active ? SonarPalette.blue : Colors.white),
 );
 
 /// Пинг цветом: быстрый бирюзовый, средний янтарный, плохой розовый.
 Color sonarPingColor(int ms) => ms <= 0
-    ? const Color(Sonar.feather)
+    ? SonarPalette.muted
     : ms < 90
-    ? const Color(0xFF5EEAD4)
+    ? SonarPalette.success
     : ms < 220
-    ? const Color(0xFFFFC979)
-    : const Color(0xFFFF7A90);
+    ? const Color(0xFF875A09)
+    : SonarPalette.failure;
 
 String sonarSpeed(int bytesPerSecond) {
   if (bytesPerSecond < 1024) return '$bytesPerSecond Б/с';

@@ -5,10 +5,12 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.LinkProperties
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.hiddify.hiddify.Application
+import com.hiddify.hiddify.sonar.SonarUnderlyingNetwork
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +23,7 @@ import java.net.UnknownHostException
 
 object DefaultNetworkListener {
     private sealed class NetworkMessage {
-        class Start(val key: Any, val listener: (Network?) -> Unit) : NetworkMessage()
+        class Start(val key: Any, val listener: (Network?, String?) -> Unit) : NetworkMessage()
 
         class Get : NetworkMessage() {
             val response = CompletableDeferred<Network>()
@@ -31,7 +33,7 @@ object DefaultNetworkListener {
 
         class Put(val network: Network) : NetworkMessage()
 
-        class Update(val network: Network) : NetworkMessage()
+        class Properties(val network: Network, val interfaceName: String?) : NetworkMessage()
 
         class Lost(val network: Network) : NetworkMessage()
     }
@@ -39,24 +41,26 @@ object DefaultNetworkListener {
     @OptIn(DelicateCoroutinesApi::class, ObsoleteCoroutinesApi::class)
     private val networkActor =
         GlobalScope.actor<NetworkMessage>(Dispatchers.Unconfined) {
-            val listeners = mutableMapOf<Any, (Network?) -> Unit>()
-            var network: Network? = null
+            val listeners = mutableMapOf<Any, (Network?, String?) -> Unit>()
+            val underlying = SonarUnderlyingNetwork<Network> { network, name ->
+                listeners.values.forEach { it(network, name) }
+            }
             val pendingRequests = arrayListOf<NetworkMessage.Get>()
             for (message in channel) {
                 when (message) {
                     is NetworkMessage.Start -> {
                         if (listeners.isEmpty()) register()
                         listeners[message.key] = message.listener
-                        if (network != null) message.listener(network)
+                        if (underlying.network != null) message.listener(underlying.network, underlying.interfaceName)
                     }
 
                     is NetworkMessage.Get -> {
                         check(listeners.isNotEmpty()) { "Getting network without any listeners is not supported" }
-                        if (network == null) {
+                        if (underlying.network == null) {
                             pendingRequests += message
                         } else {
                             message.response.complete(
-                                network,
+                                underlying.network!!,
                             )
                         }
                     }
@@ -67,36 +71,24 @@ object DefaultNetworkListener {
                             listeners.remove(message.key) != null &&
                             listeners.isEmpty()
                         ) {
-                            network = null
+                            underlying.reset()
                             unregister()
                         }
 
                     is NetworkMessage.Put -> {
-                        network = message.network
+                        underlying.available(message.network)
                         pendingRequests.forEach { it.response.complete(message.network) }
                         pendingRequests.clear()
-                        listeners.values.forEach { it(network) }
                     }
 
-                    is NetworkMessage.Update ->
-                        if (network == message.network) {
-                            listeners.values.forEach {
-                                it(
-                                    network,
-                                )
-                            }
-                        }
+                    is NetworkMessage.Properties -> underlying.properties(message.network, message.interfaceName)
 
-                    is NetworkMessage.Lost ->
-                        if (network == message.network) {
-                            network = null
-                            listeners.values.forEach { it(null) }
-                        }
+                    is NetworkMessage.Lost -> underlying.lost(message.network)
                 }
             }
         }
 
-    suspend fun start(key: Any, listener: (Network?) -> Unit) = networkActor.send(
+    suspend fun start(key: Any, listener: (Network?, String?) -> Unit) = networkActor.send(
         NetworkMessage.Start(
             key,
             listener,
@@ -126,9 +118,9 @@ object DefaultNetworkListener {
             )
         }
 
-        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            // it's a good idea to refresh capabilities
-            runBlocking { networkActor.send(NetworkMessage.Update(network)) }
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            // Use this ordered payload; synchronous getLinkProperties in onAvailable can be null.
+            runBlocking { networkActor.send(NetworkMessage.Properties(network, linkProperties.interfaceName)) }
         }
 
         override fun onLost(network: Network) = runBlocking {
