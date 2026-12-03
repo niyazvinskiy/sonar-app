@@ -22,23 +22,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 abstract class SonarWindows {
   static const connectAfterRestartKey = 'sonar_connect_after_restart';
   static const _task = 'Sonar VPN-';
-  static Future<String>? _sid;
+  static String? _sid;
 
   static Future<String> taskName() async {
-    _sid ??= () async {
-      final result = await Process.run('powershell.exe', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
-      ]).timeout(const Duration(seconds: 5));
-      final value = '${result.stdout}'.trim();
-      if (result.exitCode != 0 || !RegExp(r'^S-1-\d+(?:-\d+)+$').hasMatch(value)) {
-        throw StateError('Windows не определила учётную запись для автозапуска');
-      }
-      return value;
-    }();
-    return '$_task${await _sid}';
+    final cached = _sid;
+    if (cached != null) return '$_task$cached';
+    final systemRoot = Platform.environment['SystemRoot'];
+    if (systemRoot == null) throw StateError('Windows не определила системную папку');
+    final result = await Process.run('$systemRoot\\System32\\whoami.exe', [
+      '/user',
+      '/fo',
+      'csv',
+      '/nh',
+    ]).timeout(const Duration(seconds: 10));
+    final value = RegExp(r',\s*"(S-1-\d+(?:-\d+)+)"\s*$').firstMatch('${result.stdout}'.trim())?.group(1);
+    if (result.exitCode != 0 || value == null) {
+      throw StateError('Windows не определила учётную запись для автозапуска');
+    }
+    // A transient failure must never be cached for the rest of the session.
+    _sid = value;
+    return '$_task$value';
   }
 
   static const _setupRequested = 'sonar_windows_automation_v2';

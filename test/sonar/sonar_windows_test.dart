@@ -4,6 +4,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/sonar/sonar_windows.dart';
 
 void main() {
+  test('the updater resolves the same task as the elevated installer', () async {
+    final installerSid = await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+    ]);
+    expect(installerSid.exitCode, 0);
+    expect(await SonarWindows.taskName(), 'Sonar VPN-${(installerSid.stdout as String).trim()}');
+  }, skip: !Platform.isWindows);
+
   // Скрипт создания задачи PowerShell должен разбираться без ошибок: его запускают
   // с правами администратора, и опечатку там уже никто не увидит
   test('скрипт задачи «Sonar VPN» разбирается PowerShell', () async {
