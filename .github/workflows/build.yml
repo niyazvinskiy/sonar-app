@@ -264,6 +264,7 @@ jobs:
           notes=./.github/release_message.md
           if [ '${{ inputs.windows-only }}' = 'true' ]; then notes=./.github/release_windows.md; fi
           if [ "$TAG_NAME" = 'sonar-v1.5.0' ]; then notes=./.github/release_1.5.0.md; fi
+          if [ "$TAG_NAME" = 'sonar-v1.5.1' ]; then notes=./.github/release_1.5.1.md; fi
           sed 's|RELEASE_TAG|${{ env.TAG_NAME }}|g' "$notes" > release.md
           echo "VERSION=${TAG_NAME#sonar-v}" >> $GITHUB_ENV
           ls -la ./out

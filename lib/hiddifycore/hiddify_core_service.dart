@@ -36,6 +36,7 @@ class HiddifyCoreService with InfraLogger {
   final CallOptions? grpcOptions = null; //CallOptions(timeout: const Duration(milliseconds: 10000));
   final Map<String, StreamSubscription?> subscriptions = {};
   List<OutboundGroup> latest = [];
+  int _startGeneration = 0;
 
   Future<void> init() async {
     await setup()
@@ -109,15 +110,15 @@ class HiddifyCoreService with InfraLogger {
   TaskEither<String, Unit> changeOptions(SingboxConfigOption options) {
     return TaskEither(() async {
       loggy.debug("changing options");
-      // latestOptions = options;
+      final request = ChangeHiddifySettingsRequest(hiddifySettingsJson: jsonEncode(options.toJson()));
+      final res = await core.fgClient.changeHiddifySettings(request);
+      if (res.messageType != MessageType.EMPTY) return left("${res.messageType} ${res.message}");
+      if (core.isSingleChannel()) return right(unit);
       try {
-        final res = await core.fgClient.changeHiddifySettings(
-          ChangeHiddifySettingsRequest(hiddifySettingsJson: jsonEncode(options.toJson())),
-        );
-        if (res.messageType != MessageType.EMPTY) return left("${res.messageType} ${res.message}");
-        await core.bgClient.changeHiddifySettings(
-          ChangeHiddifySettingsRequest(hiddifySettingsJson: jsonEncode(options.toJson())),
-        );
+        final background = await core.bgClient.changeHiddifySettings(request);
+        if (background.messageType != MessageType.EMPTY) {
+          return left("${background.messageType} ${background.message}");
+        }
       } on GrpcError catch (e) {
         if (e.code == StatusCode.unavailable) {
           loggy.debug("background core is not started yet! $e");
@@ -132,9 +133,11 @@ class HiddifyCoreService with InfraLogger {
 
   TaskEither<ConnectionFailure, Unit> start(String path, String name, bool disableMemoryLimit) {
     return TaskEither(() async {
+      final generation = ++_startGeneration;
       statusController.add(currentState = const CoreStatus.starting());
       loggy.debug("starting");
       final background = await core.setupBackground(path, name);
+      if (generation != _startGeneration) return right(unit);
       if (background != const CoreStatus.started()) {
         statusController.add(currentState = const CoreStatus.stopped());
         return left(background.getCoreAlert() ?? const ConnectionFailure.unexpected("failed to start core"));
@@ -159,6 +162,7 @@ class HiddifyCoreService with InfraLogger {
       // final content = await File(path).readAsString();
       // loggy.debug("starting with content: $content");
       try {
+        if (generation != _startGeneration) return right(unit);
         final res = await core.bgClient.start(
           StartRequest(
             configPath: path,
@@ -167,6 +171,7 @@ class HiddifyCoreService with InfraLogger {
             disableMemoryLimit: disableMemoryLimit,
           ),
         );
+        if (generation != _startGeneration) return right(unit);
         ref.read(coreRestartSignalProvider.notifier).restart();
         if (res.messageType != MessageType.ALREADY_STARTED && res.messageType != MessageType.EMPTY) {
           final alert = res.message.contains("denied") ? CoreAlert.requestVPNPermission : CoreAlert.startFailed;
@@ -183,6 +188,7 @@ class HiddifyCoreService with InfraLogger {
           );
         }
       } on GrpcError catch (e) {
+        if (generation != _startGeneration) return right(unit);
         loggy.error("failed to start bg core: $e");
         ref.read(coreRestartSignalProvider.notifier).restart();
         final message = e.message ?? "";
@@ -214,6 +220,8 @@ class HiddifyCoreService with InfraLogger {
 
   TaskEither<String, Unit> stop() {
     return TaskEither(() async {
+      _startGeneration++;
+      core.cancelPendingStart();
       loggy.debug("stopping");
       var errMsg = "";
       try {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -60,7 +61,20 @@ class SonarConnectionRecovery extends Notifier<SonarRecoveryState> {
       _disposed = true;
       _recovery.dispose();
     });
-    ref.listen(connectionNotifierProvider, (_, next) => _recovery.update(_connection(next)));
+    ref.listen(connectionNotifierProvider, (_, next) {
+      final failure = switch (next) {
+        AsyncError(:final error) => error,
+        AsyncValue(valueOrNull: Disconnected(:final connectionFailure)) => connectionFailure,
+        _ => null,
+      };
+      if (Platform.isAndroid &&
+          _recovery.wanted &&
+          (failure is MissingVpnPermission || failure is MissingNotificationPermission)) {
+        // Android has already asked. A refusal must stop the retries and let the next tap ask again.
+        unawaited(_recovery.stop());
+      }
+      _recovery.update(_connection(next));
+    });
     ref.listen(sonarConnectOnHomeProvider, (_, next) {
       if (!next) return;
       ref.read(sonarConnectOnHomeProvider.notifier).state = false;
@@ -128,6 +142,19 @@ class SonarConnectionRecovery extends Notifier<SonarRecoveryState> {
   Future<void> stop() async {
     _commands++;
     if (!_disposed) await _recovery.stop();
+  }
+
+  void retryNow() => _recovery.retryNow();
+
+  Future<void> connectWith(Future<void> Function() configure) async {
+    final command = ++_commands;
+    await configure();
+    if (_disposed || command != _commands) return;
+    if (_recovery.wanted) {
+      _recovery.retryNow();
+    } else {
+      await _recovery.start();
+    }
   }
 
   Future<void> setAutoConnect(bool value) async {

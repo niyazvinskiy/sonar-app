@@ -87,8 +87,18 @@ class ConnectionRecovery {
     _enforceStop = paused;
     _notify();
     final generation = _generation;
-    await _save(true);
-    if (generation == _generation) _schedule(immediate: true);
+    try {
+      await _save(true);
+    } finally {
+      if (generation == _generation) _schedule(immediate: true);
+    }
+  }
+
+  void retryNow() {
+    if (!_active || _retry == null) return;
+    _cancelRetry();
+    _schedule(immediate: true);
+    _notify();
   }
 
   Future<void> stop() async {

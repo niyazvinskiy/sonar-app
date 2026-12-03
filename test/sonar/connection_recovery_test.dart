@@ -248,6 +248,29 @@ void main() {
     });
   });
 
+  test('manual retry skips the pending delay without leaving a duplicate timer', () {
+    fakeAsync((time) {
+      var attempts = 0;
+      final recovery = ConnectionRecovery(
+        prepare: () async => ++attempts > 1,
+        connect: () async {},
+        disconnect: () async {},
+        saveWanted: (_) async {},
+        onChanged: () {},
+      );
+      recovery.update(RecoveryConnection.disconnected);
+      unawaited(recovery.start());
+      time.flushMicrotasks();
+      expect(recovery.retryScheduled, isTrue);
+      recovery.retryNow();
+      time.flushMicrotasks();
+      expect(attempts, 2);
+      time.elapse(const Duration(seconds: 5));
+      expect(attempts, 2);
+      recovery.dispose();
+    });
+  });
+
   test('a late connection after stop is disconnected without restarting', () {
     fakeAsync((time) {
       var stops = 0;

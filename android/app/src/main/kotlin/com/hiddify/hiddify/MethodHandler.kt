@@ -127,8 +127,7 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
 //                        }
                         Settings.startCoreAfterStartingService = false
 
-                        mainActivity.startService()
-                        success(true)
+                        mainActivity.requestServiceStart { value -> success(value) }
                     }
                 }
             }
@@ -137,6 +136,7 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
                 scope.launch {
                     result.runCatching {
                         val mainActivity = MainActivity.instance
+                        mainActivity.cancelServiceStart()
                         val started = mainActivity.serviceStatus.value == Status.Started
                         if (!started) {
                             Log.w(TAG, "service is not running")

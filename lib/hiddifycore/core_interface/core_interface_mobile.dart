@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:basic_utils/basic_utils.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/model/directories.dart';
@@ -30,8 +31,15 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
 
   bool _isBgClientAvailable = false;
   bool _debug = false;
+  int _startupGeneration = 0;
+  Completer<CoreStatus>? _backgroundWait;
 
-  late LastStream<CoreStatus> _status;
+  late final _status = LastStream<CoreStatus>(
+    Rx.merge([
+      statusChannel.receiveBroadcastStream().map(CoreStatus.fromEvent),
+      alertsChannel.receiveBroadcastStream().map(CoreStatus.fromEvent),
+    ]),
+  );
   ClientChannel? _fgChannel;
   ClientChannel? _bgChannel;
   @override
@@ -46,10 +54,6 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
       options: ChannelOptions(credentials: channelOption),
     );
     final helloClient = HelloClient(helloChannel);
-    final status = statusChannel.receiveBroadcastStream().map(CoreStatus.fromEvent);
-    final alerts = alertsChannel.receiveBroadcastStream().map(CoreStatus.fromEvent);
-
-    _status = LastStream(ValueConnectableStream(Rx.merge([status, alerts])).autoConnect());
     try {
       await helloClient.sayHello(HelloRequest(name: "test"));
       loggy.info("core is already started!");
@@ -107,51 +111,56 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
 
   @override
   Future<CoreStatus> setupBackground(String path, String name) async {
-    // if (!await waitUntilPort(portBack, false, stop)) return const CoreStatus.stopped(alert: CoreAlert.createService);
-    if (!await stop()) return const CoreStatus.stopped(alert: CoreAlert.createService);
+    final generation = ++_startupGeneration;
+    final stopped = await _stopBackground();
+    if (generation != _startupGeneration) return const CoreStatus.stopped();
+    if (!stopped) return const CoreStatus.stopped(alert: CoreAlert.createService);
     _status.clean();
-    await methodChannel.invokeMethod("start", {
+    final response = await methodChannel.invokeMethod<Object?>("start", {
       "path": path,
       "name": name,
       "grpcPort": portBack,
       "startBg": true,
       "debug": _debug,
     });
+    if (generation != _startupGeneration) return const CoreStatus.stopped();
+    if (response is String && Platform.isAndroid) {
+      if (response == 'cancelled') return const CoreStatus.stopped();
+      return CoreStatus.fromEvent({'status': 'Stopped', 'alert': response});
+    }
 
-    _isBgClientAvailable = true;
     loggy.info("Waiting for starting core");
-    for (var i = 0; i < 20; i++) {
-      try {
-        final res = await _status.get(timeout: const Duration(seconds: 1));
-
-        switch (res) {
-          case CoreStarted() || CoreHotReloading():
-            break;
-          case CoreStopped():
-            if (res.alert != null) {
-              return res;
-            }
-
-          case CoreStopping():
-          // return res;
-          case CoreStarting():
-        }
-        await Future.delayed(const Duration(milliseconds: 200));
-      } on TimeoutException {
-        // just retry
-      }
-    }
-    loggy.info("Waiting for starting core finished");
-
-    if (!await waitUntilPort(portBack, true, null)) {
-      await stopMethodChannel();
-      return const CoreStatus.stopped(alert: CoreAlert.startService, message: "starting background core...");
-    }
-    return const CoreStarted();
+    final cancelled = Completer<CoreStatus>();
+    _backgroundWait = cancelled;
+    final result = await Future.any([
+      waitForMobileBackground(
+        status: (settled) => _status.get(timeout: const Duration(seconds: 20), where: settled),
+        waitForPort: () => waitUntilPort(portBack, true, null),
+      ),
+      cancelled.future,
+    ]);
+    if (identical(_backgroundWait, cancelled)) _backgroundWait = null;
+    if (generation != _startupGeneration) return const CoreStatus.stopped();
+    _isBgClientAvailable = result is CoreStarted;
+    if (!_isBgClientAvailable) await stopMethodChannel();
+    return result;
   }
 
   @override
-  Future<bool> stop() async {
+  void cancelPendingStart() {
+    _startupGeneration++;
+    final wait = _backgroundWait;
+    _backgroundWait = null;
+    wait?.complete(const CoreStatus.stopped());
+  }
+
+  @override
+  Future<bool> stop() {
+    cancelPendingStart();
+    return _stopBackground();
+  }
+
+  Future<bool> _stopBackground() async {
     await stopMethodChannel();
     if (!await waitUntilPort(portBack, false, null)) {
       return false;
@@ -185,6 +194,26 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
   Future<bool> isActiveBg() async {
     return await isPortOpen("127.0.0.1", portBack);
   }
+}
+
+@visibleForTesting
+Future<CoreStatus> waitForMobileBackground({
+  required Future<CoreStatus> Function(bool Function(CoreStatus)) status,
+  required Future<bool> Function() waitForPort,
+}) async {
+  try {
+    final result = await status(
+      (state) => switch (state) {
+        CoreStarted() || CoreHotReloading() || CoreStopped(alert: _?) => true,
+        _ => false,
+      },
+    );
+    if (result is CoreStopped) return result;
+  } on TimeoutException {
+    // Keep the port check for a platform that did not publish an event.
+  }
+  if (await waitForPort()) return const CoreStatus.started();
+  return const CoreStatus.stopped(alert: CoreAlert.startService, message: 'starting background core...');
 }
 
 Future<bool> waitUntilPort(

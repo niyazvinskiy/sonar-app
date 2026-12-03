@@ -62,6 +62,11 @@ class BoxService(
     companion object {
         private const val TAG = "A/BoxService"
         private const val AUTOMATIC_RESTART = "app.sonar.vpn.AUTOMATIC_RESTART"
+        private const val UI_START_GENERATION = "app.sonar.vpn.UI_START_GENERATION"
+        private var uiStartGeneration = 0
+
+        fun uiStartIntent(): Intent = Intent(Application.application, Settings.serviceClass())
+            .putExtra(UI_START_GENERATION, ++uiStartGeneration)
 
         // The running service's platform interface. The core keeps one per process, and the front
         // core's setup would replace it with null, so MethodHandler passes this one instead.
@@ -114,6 +119,7 @@ class BoxService(
 
         fun stop() {
             // Persist user intent before a process death can race the stop broadcast.
+            uiStartGeneration++
             Settings.startedByUser = false
             Application.application.sendBroadcast(
                     Intent(Action.SERVICE_CLOSE).setPackage(
@@ -362,6 +368,12 @@ class BoxService(
     @OptIn(DelicateCoroutinesApi::class)
     @Suppress("SameReturnValue")
     internal fun onStartCommand(intent: Intent?): Int {
+        if (intent?.hasExtra(UI_START_GENERATION) == true &&
+            intent.getIntExtra(UI_START_GENERATION, -1) != uiStartGeneration) {
+            if (status.value != Status.Stopped) return Service.START_STICKY
+            service.stopSelf()
+            return Service.START_NOT_STICKY
+        }
         val systemRestart = intent == null || intent.getBooleanExtra(AUTOMATIC_RESTART, false)
         if (!shouldStartSonarService(systemRestart, Settings.startedByUser)) {
             if (status.value == Status.Stopped) service.stopSelf() else stopService()

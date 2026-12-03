@@ -31,14 +31,8 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
       if (next != previous && next != serviceSingboxOptions) {
         if (_lastUpdate == null || DateTime.now().difference(_lastUpdate!) > const Duration(milliseconds: 100)) {
           _lastUpdate = DateTime.now();
-          if (serviceSingboxOptions?.enableTun != next.enableTun) {
-            loggy.debug("tun option changed, reconnecting");
-            await ref.read(connectionNotifierProvider.notifier).toggleConnection();
-            await ref.read(connectionNotifierProvider.notifier).toggleConnection();
-          } else {
-            final activeProfile = await ref.read(activeProfileProvider.future);
-            return await ref.read(connectionNotifierProvider.notifier).reconnect(activeProfile);
-          }
+          final activeProfile = await ref.read(activeProfileProvider.future);
+          await ref.read(connectionNotifierProvider.notifier).reconnect(activeProfile);
           state = const AsyncData(false);
         }
       }

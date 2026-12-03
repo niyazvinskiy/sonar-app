@@ -51,6 +51,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   SingboxConfigOption? get configOptionsSnapshot => _configOptionsSnapshot;
 
   bool _initialized = false;
+  int _connectGeneration = 0;
 
   @override
   TaskEither<ConnectionFailure, Unit> setup() {
@@ -86,15 +87,19 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   Stream<bool> watchHotReloading() => singbox.watchStatus().map((event) => event is CoreHotReloading).distinct();
 
   @override
-  TaskEither<ConnectionFailure, Unit> connect(ProfileEntity activeProfile, bool disableMemoryLimit) => setup().flatMap(
-    (_) => applyConfigOption(activeProfile).flatMap(
-      (_) => singbox.start(profilePathResolver.file(activeProfile.id).path, activeProfile.name, disableMemoryLimit),
-      // .mapLeft(UnexpectedConnectionFailure.new),
-    ),
-  );
+  TaskEither<ConnectionFailure, Unit> connect(ProfileEntity activeProfile, bool disableMemoryLimit) => TaskEither(() {
+    final generation = ++_connectGeneration;
+    return setup().flatMap((_) => applyConfigOption(activeProfile)).flatMap((_) {
+      if (generation != _connectGeneration) return TaskEither.of(unit);
+      return singbox.start(profilePathResolver.file(activeProfile.id).path, activeProfile.name, disableMemoryLimit);
+    }).run();
+  });
 
   @override
-  TaskEither<ConnectionFailure, Unit> disconnect() => singbox.stop().mapLeft(UnexpectedConnectionFailure.new);
+  TaskEither<ConnectionFailure, Unit> disconnect() => TaskEither(() {
+    _connectGeneration++;
+    return singbox.stop().mapLeft(UnexpectedConnectionFailure.new).run();
+  });
 
   @override
   TaskEither<ConnectionFailure, Unit> reconnect(ProfileEntity activeProfile, bool disableMemoryLimit) =>
@@ -138,9 +143,11 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
                 }
               }
 
-              _configOptionsSnapshot = overridedOptions;
-              await singbox.changeOptions(overridedOptions).run();
-              return unit;
+              final applied = await singbox.changeOptions(overridedOptions).run();
+              return applied.match((message) => throw ConnectionFailure.invalidConfigOption(message), (_) {
+                _configOptionsSnapshot = overridedOptions;
+                return unit;
+              });
             }, (err, st) => err is ConnectionFailure ? err : ConnectionFailure.unexpected(err, st)),
           );
 }

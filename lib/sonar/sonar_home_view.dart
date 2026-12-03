@@ -59,6 +59,7 @@ class SonarHomeView extends HookWidget {
     this.onMode,
     this.onChannel,
     this.onRetryKey,
+    this.onBrowserProxy,
     this.onSettings,
   });
   final SonarHomeData data;
@@ -67,6 +68,7 @@ class SonarHomeView extends HookWidget {
   final ValueChanged<bool>? onMode;
   final VoidCallback? onChannel;
   final VoidCallback? onRetryKey;
+  final VoidCallback? onBrowserProxy;
   final VoidCallback? onSettings;
 
   @override
@@ -77,7 +79,14 @@ class SonarHomeView extends HookWidget {
       child: LayoutBuilder(
         builder: (context, bounds) {
           final wide = bounds.maxWidth >= 800;
-          final hero = _ConnectionStage(data: data, wide: wide, onTap: onTap, onRetryKey: onRetryKey);
+          final hero = _ConnectionStage(
+            data: data,
+            wide: wide,
+            compact: bounds.maxHeight < 710,
+            onTap: onTap,
+            onRetryKey: onRetryKey,
+            onBrowserProxy: onBrowserProxy,
+          );
           final details = Padding(
             padding: EdgeInsets.fromLTRB(24, wide ? 28 : 0, 24, 28),
             child: Column(
@@ -93,70 +102,69 @@ class SonarHomeView extends HookWidget {
               ],
             ),
           );
-          return Stack(
+          return Column(
             children: [
-              SingleChildScrollView(
-                controller: controller,
-                key: const ValueKey('sonar-home-scroll'),
-                padding: EdgeInsets.only(
-                  top: wide
-                      ? 80
-                      : (MediaQuery.paddingOf(context).top > 0 ? MediaQuery.paddingOf(context).top + 20 : 68),
-                  bottom: 112 + MediaQuery.paddingOf(context).bottom,
-                ),
-                child: Center(
-                  heightFactor: 1,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1100),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (banner != null) Padding(padding: const EdgeInsets.all(16), child: banner),
-                        if (wide)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(36),
-                              child: ColoredBox(
-                                color: SonarPalette.canvas,
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(child: hero),
-                                    Expanded(child: details),
-                                  ],
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: controller,
+                  key: const ValueKey('sonar-home-scroll'),
+                  padding: EdgeInsets.only(
+                    top: wide
+                        ? 80
+                        : (MediaQuery.paddingOf(context).top > 0 ? MediaQuery.paddingOf(context).top + 20 : 68),
+                    bottom: 24,
+                  ),
+                  child: Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1100),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (banner != null) Padding(padding: const EdgeInsets.all(16), child: banner),
+                          if (wide)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(36),
+                                child: ColoredBox(
+                                  color: SonarPalette.canvas,
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(child: hero),
+                                      Expanded(child: details),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          )
-                        else ...[
-                          hero,
-                          ColoredBox(color: SonarPalette.canvas, child: details),
+                            )
+                          else ...[
+                            hero,
+                            ColoredBox(color: SonarPalette.canvas, child: details),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: _BottomPills(
-                  onHome: () {
-                    if (controller.hasClients) {
-                      controller.animateTo(
-                        0,
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
-                      );
-                    }
-                  },
-                  onChannel: data.channelEnabled ? onChannel : null,
-                  onMode: onMode == null ? null : () => onMode!(!data.smart),
-                  onSettings: onSettings,
-                  smart: data.smart,
-                ),
+              _BottomPills(
+                onHome: () {
+                  if (controller.hasClients) {
+                    controller.animateTo(
+                      0,
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                    );
+                  }
+                },
+                onChannel: data.channelEnabled ? onChannel : null,
+                onMode: onMode == null ? null : () => onMode!(!data.smart),
+                onSettings: onSettings,
+                smart: data.smart,
               ),
             ],
           );
@@ -176,13 +184,12 @@ class _BottomPills extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: double.infinity,
-    padding: EdgeInsets.fromLTRB(20, 32, 20, 16 + MediaQuery.paddingOf(context).bottom),
+    padding: EdgeInsets.fromLTRB(18, 8, 18, 10 + MediaQuery.paddingOf(context).bottom),
     decoration: const BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0x003279F5), Color(0xD93279F5), SonarPalette.blue],
-        stops: [0, .45, 1],
+        colors: [Color(0xFF1F67C3), Color(0xFF1858AF)],
       ),
     ),
     child: Center(
@@ -192,7 +199,7 @@ class _BottomPills extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            if (MediaQuery.textScalerOf(context).scale(13) > 18)
+            if (MediaQuery.textScalerOf(context).scale(13) > 18 || MediaQuery.sizeOf(context).width < 340)
               _NavPill(icon: Icons.home_outlined, tooltip: 'Главная', onTap: onHome, active: true)
             else
               TextButton.icon(
@@ -244,11 +251,20 @@ class _NavPill extends StatelessWidget {
 }
 
 class _ConnectionStage extends StatelessWidget {
-  const _ConnectionStage({required this.data, required this.wide, this.onTap, this.onRetryKey});
+  const _ConnectionStage({
+    required this.data,
+    required this.wide,
+    required this.compact,
+    this.onTap,
+    this.onRetryKey,
+    this.onBrowserProxy,
+  });
   final SonarHomeData data;
   final bool wide;
+  final bool compact;
   final VoidCallback? onTap;
   final VoidCallback? onRetryKey;
+  final VoidCallback? onBrowserProxy;
 
   @override
   Widget build(BuildContext context) {
@@ -260,7 +276,7 @@ class _ConnectionStage extends StatelessWidget {
     };
     final available = data.tappable ? onTap : null;
     final largeText = MediaQuery.textScalerOf(context).scale(16) > 22;
-    final buttonSize = wide ? 220.0 : 176.0;
+    final buttonSize = wide ? 204.0 : (compact ? 142.0 : 164.0);
     return Stack(
       children: [
         if (wide)
@@ -271,7 +287,7 @@ class _ConnectionStage extends StatelessWidget {
           left: 0,
           right: 0,
           bottom: 0,
-          height: buttonSize / 2 + 72 + (data.canRetryKey ? 54 : 0),
+          height: buttonSize / 2 + 82 + (data.canRetryKey ? 48 : 0) + (onBrowserProxy == null ? 0 : 48),
           child: const DecoratedBox(
             decoration: BoxDecoration(
               color: SonarPalette.canvas,
@@ -280,12 +296,14 @@ class _ConnectionStage extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(24, wide ? 42 : 22, 24, 16),
+          padding: EdgeInsets.fromLTRB(24, wide ? 32 : 16, 24, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Elapsed(since: data.connected ? data.connectedSince : null, compact: largeText),
-              const SizedBox(height: 6),
+              if (data.connected) ...[
+                _Elapsed(since: data.connectedSince, compact: largeText || compact),
+                const SizedBox(height: 6),
+              ],
               Semantics(
                 liveRegion: true,
                 child: Text(
@@ -302,21 +320,21 @@ class _ConnectionStage extends StatelessWidget {
                   style: SonarText.hint.copyWith(color: const Color(0xFF08243A), fontSize: 13),
                 ),
               ],
-              SizedBox(height: wide ? 38 : 22),
+              SizedBox(height: compact ? 14 : 22),
               Center(
                 child: ExcludeSemantics(
                   child: SonarSphere(state: data.sphere, onTap: available, size: buttonSize),
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 8),
               Center(
                 child: FilledButton(
                   onPressed: available,
                   style: FilledButton.styleFrom(
-                    foregroundColor: SonarPalette.ink,
-                    backgroundColor: Colors.transparent,
+                    foregroundColor: data.connected ? SonarPalette.ink : Colors.white,
+                    backgroundColor: data.connected ? Colors.white : SonarPalette.blueDeep,
                     disabledForegroundColor: SonarPalette.muted,
-                    disabledBackgroundColor: Colors.transparent,
+                    disabledBackgroundColor: const Color(0xFFE0E7EF),
                     shadowColor: Colors.transparent,
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                     textStyle: SonarText.item,
@@ -330,6 +348,8 @@ class _ConnectionStage extends StatelessWidget {
                   onPressed: onRetryKey,
                   child: Text(data.retryLabel, textAlign: TextAlign.center),
                 ),
+              if (onBrowserProxy != null)
+                TextButton(onPressed: onBrowserProxy, child: const Text('Прокси для браузера')),
             ],
           ),
         ),
@@ -350,11 +370,10 @@ class _ConnectionCard extends StatelessWidget {
       gradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomCenter,
-        colors: [Color(0xFFC1F1F4), Color(0xFF65CDEB), Color(0xFF1466D8), Color(0xFF2B6FCC)],
-        stops: [0, .25, .58, 1],
+        colors: [Color(0xFF236FAD), Color(0xFF1760BF), Color(0xFF214D9F)],
       ),
       border: Border.all(color: Colors.white, width: 1.5),
-      boxShadow: const [BoxShadow(color: Color(0x17326DA8), offset: Offset(0, 12), blurRadius: 22)],
+      boxShadow: const [BoxShadow(color: Color(0x24326DA8), offset: Offset(0, 6), blurRadius: 18)],
     ),
     child: Material(
       color: Colors.transparent,
@@ -370,15 +389,15 @@ class _ConnectionCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.hub_outlined, color: Color(0xFF123D64), size: 25),
+                  const Icon(Icons.hub_outlined, color: Colors.white, size: 25),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       data.channelEnabled ? data.channel : 'Канал пока недоступен',
-                      style: SonarText.title.copyWith(fontSize: 25, color: const Color(0xFF123D64)),
+                      style: SonarText.title.copyWith(fontSize: 25, color: Colors.white),
                     ),
                   ),
-                  if (onTap != null) const Icon(Icons.arrow_forward_rounded, color: Color(0xFF123D64), size: 20),
+                  if (onTap != null) const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
                 ],
               ),
               const SizedBox(height: 6),
@@ -386,9 +405,9 @@ class _ConnectionCard extends StatelessWidget {
                 data.channelEnabled
                     ? 'Канал Sonar${data.connected && data.ping > 0 ? ' · ${data.ping} мс' : ''}'
                     : 'Появится после получения ключа',
-                style: SonarText.hint.copyWith(color: const Color(0xFF123D64)),
+                style: SonarText.hint.copyWith(color: const Color(0xFFF3F8FF)),
               ),
-              const SizedBox(height: 30),
+              const SizedBox(height: 22),
               LayoutBuilder(
                 builder: (context, bounds) {
                   final stacked = MediaQuery.textScalerOf(context).scale(14) > 21;

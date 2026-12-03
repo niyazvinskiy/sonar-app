@@ -72,6 +72,8 @@ class EventHandler : FlutterPlugin {
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         if (statusObserver != null)
             MainActivity.instance.serviceStatus.removeObserver(statusObserver!!)
+        if (alertsObserver != null)
+            MainActivity.instance.serviceAlerts.removeObserver(alertsObserver!!)
         statusChannel?.setStreamHandler(null)
         if (alertsObserver != null)
             MainActivity.instance.serviceAlerts.removeObserver(alertsObserver!!)

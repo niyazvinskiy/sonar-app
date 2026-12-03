@@ -3,8 +3,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:hiddify/core/preferences/preferences_provider.dart';
-import 'package:hiddify/features/connection/model/connection_status.dart';
-import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/sonar/sonar_connection_recovery.dart';
@@ -146,17 +144,11 @@ abstract class SonarWindows {
   /// с ними и возвращает true: тогда этот процесс закроется.
   static Future<bool> setVpn(WidgetRef ref, bool on) async {
     await ref.read(ConfigOptions.serviceMode.notifier).update(on ? ServiceMode.tun : ServiceMode.systemProxy);
-    final connected = ref.read(connectionNotifierProvider).valueOrNull is Connected;
     if (on && !await isAdmin()) {
       await restartAsAdmin(ref);
       return true;
     }
-    // Права есть: переподключаемся, чтобы новый режим вступил в силу
-    if (connected) {
-      final recovery = ref.read(sonarConnectionRecoveryProvider.notifier);
-      await recovery.pauseForUpdate();
-      recovery.resumeAfterUpdateFailure();
-    }
+    // The configuration listener applies the new mode if a connection is running.
     return false;
   }
 

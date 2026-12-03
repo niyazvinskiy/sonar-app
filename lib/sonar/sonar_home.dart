@@ -1,13 +1,18 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
+import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/sonar/sonar_channel_guard.dart';
 import 'package:hiddify/sonar/sonar_channels.dart';
 import 'package:hiddify/sonar/sonar_connection_recovery.dart';
@@ -42,6 +47,13 @@ class SonarHome extends HookConsumerWidget {
     final smart = ref.watch(rulesNotifierProvider).sonarSmart;
     final connected = status.valueOrNull is Connected;
     final recovery = ref.watch(sonarConnectionRecoveryProvider);
+    final connecting = recovery.wanted && !recovery.paused && !connected;
+    final disconnecting = status.valueOrNull is Disconnecting;
+    final proxyMode = Platform.isWindows && ref.watch(ConfigOptions.serviceMode) == ServiceMode.systemProxy;
+    final failure = _connectionFailure(status);
+    final needsAdmin = _needsAdmin(status);
+    final tunFailure = Platform.isWindows && _hasTunnelFailure(status);
+    final validDelay = ConnectionConst.isValidDelay(delay);
     final stats = connected ? ref.watch(statsNotifierProvider).valueOrNull : null;
 
     // С какого момента в сети: для счётчика времени
@@ -81,43 +93,55 @@ class SonarHome extends HookConsumerWidget {
 
     final sphere = switch (status) {
       _ when recovery.wanted && recovery.retryScheduled => SphereState.connecting,
-      _ when keyStatus is SonarKeyIssuing => SphereState.connecting,
-      _ when keyStatus is SonarKeyFailed => SphereState.failed,
+      _ when connecting => SphereState.connecting,
+      _ when keyStatus is SonarKeyFailed && !connected => SphereState.failed,
       AsyncError() => SphereState.failed,
       AsyncValue(valueOrNull: Disconnected(connectionFailure: _?)) => SphereState.failed,
       AsyncValue(valueOrNull: Connecting()) || AsyncValue(valueOrNull: Disconnecting()) => SphereState.connecting,
-      AsyncValue(valueOrNull: Connected()) when delay == 0 => SphereState.connecting,
       AsyncValue(valueOrNull: Connected()) => SphereState.connected,
       // ядро ещё не сообщило состояние: показываем запуск, а не «нажмите»
       AsyncLoading(valueOrNull: null) => SphereState.connecting,
       _ => SphereState.idle,
     };
-    final needsAdmin = sphere == SphereState.failed && _needsAdmin(status);
 
     // Автовыбор Sonar держит один канал; на экране видно, какой именно
     final guard = ref.watch(sonarChannelGuardProvider);
     final picked = sonarChannelLabel(proxy?.groupSelectedTagDisplay ?? '');
     final channel = guard.auto && picked != 'Лучший канал' ? 'Авто · $picked' : picked;
     final title = switch (sphere) {
+      _ when disconnecting => 'Отключаю VPN…',
+      _ when recovery.paused => 'Подготавливаю обновление…',
+      _ when needsAdmin && !recovery.wanted => 'Нужны права Windows',
+      _ when tunFailure => 'Адаптер VPN недоступен',
       _ when recovery.wanted && recovery.retryScheduled => 'Восстанавливаю соединение…',
-      _ when keyStatus is SonarKeyIssuing => 'Получаю личный ключ…',
-      _ when keyStatus is SonarKeyFailed => 'Ключ не получен',
+      _ when connecting && keyStatus is SonarKeyIssuing => 'Получаю личный ключ…',
+      _ when connecting && status.valueOrNull is! Connecting => 'Готовлю подключение…',
+      _ when !connected && keyStatus is SonarKeyFailed => 'Ключ не получен',
+      _ when failure is MissingVpnPermission || failure is MissingNotificationPermission => 'Требуется разрешение',
+      SphereState.connected when proxyMode => 'Прокси включён',
+      SphereState.connected when delay > 0 && !validDelay => 'Канал не ответил',
+      SphereState.connected when !validDelay => 'VPN подключён',
       SphereState.connected => 'Соединение защищено',
       SphereState.connecting when status.valueOrNull == null => 'Запускаю Sonar…',
-      SphereState.connecting when status.valueOrNull is Connected => 'Проверяю канал…',
-      SphereState.connecting => status.valueOrNull is Disconnecting ? 'Отключаю…' : 'Подключаю…',
+      SphereState.connecting => 'Подключаю VPN…',
       SphereState.failed => 'Не удалось подключиться',
       SphereState.idle => hasProfile ? 'Готов к подключению' : 'Подключитесь, чтобы начать',
     };
     final subtitle = switch (sphere) {
+      _ when tunFailure =>
+        recovery.retryScheduled
+            ? 'Windows не открыла сетевой адаптер Sonar. Повторю попытку автоматически.'
+            : 'Windows не открыла сетевой адаптер Sonar. Можно повторить попытку или включить прокси для браузера.',
       _ when recovery.wanted && recovery.retryScheduled =>
-        _hasTunnelFailure(status)
-            ? _failure(status)
-            : 'Повторяю попытки автоматически. Нажмите кнопку подключения, чтобы остановить.',
-      _ when keyStatus is SonarKeyFailed => keyStatus.message,
-      SphereState.connected when ConnectionConst.isValidDelay(delay) =>
+        'Повторю попытку автоматически. Вы можете запустить её сразу.',
+      _ when failure is MissingVpnPermission => 'Нажмите «Подключить снова» и разрешите создание VPN в Android.',
+      _ when failure is MissingNotificationPermission => 'Разрешите уведомления Sonar, чтобы запустить службу VPN.',
+      _ when !connected && keyStatus is SonarKeyFailed => keyStatus.message,
+      SphereState.connected when proxyMode => 'Через Sonar идут браузеры и программы с системным прокси.',
+      SphereState.connected when validDelay =>
         smart ? '$channel · через Sonar только заблокированное' : '$channel · через Sonar всё, кроме РФ',
-      SphereState.connected => 'Канал отвечает медленно. Проверяю связь, сохраняя соединение.',
+      SphereState.connected when delay > 0 => 'Соединение с VPN открыто. Можно выбрать другой канал.',
+      SphereState.connected => 'Проверяю доступность канала.',
       SphereState.failed => _failure(status),
       SphereState.idle =>
         smart ? 'Умный режим: через Sonar только заблокированное' : 'Через Sonar всё, кроме российских сайтов',
@@ -126,8 +150,18 @@ class SonarHome extends HookConsumerWidget {
 
     Future<void> onTap() async {
       final controller = ref.read(sonarConnectionRecoveryProvider.notifier);
-      if (recovery.wanted || connected || status.valueOrNull is Connecting) return controller.stop();
+      final intent = ref.read(sonarConnectionRecoveryProvider);
+      final live = ref.read(connectionNotifierProvider).valueOrNull;
+      if (intent.paused || live is Disconnecting) return;
+      if (intent.wanted || live is Connected || live is Connecting) return controller.stop();
       await controller.start();
+    }
+
+    Future<void> useBrowserProxy() async {
+      final controller = ref.read(sonarConnectionRecoveryProvider.notifier);
+      await controller.connectWith(() async {
+        await SonarWindows.setVpn(ref, false);
+      });
     }
 
     return SonarHomeView(
@@ -137,35 +171,41 @@ class SonarHome extends HookConsumerWidget {
         subtitle: subtitle,
         smart: smart,
         channel: channel,
-        ping: ConnectionConst.isValidDelay(delay) ? delay : 0,
+        ping: validDelay ? delay : 0,
         connectedSince: since.value,
         down: stats?.downlink.toInt() ?? 0,
         up: stats?.uplink.toInt() ?? 0,
         downTotal: stats?.downlinkTotal.toInt() ?? 0,
         upTotal: stats?.uplinkTotal.toInt() ?? 0,
-        tappable: recovery.wanted || sphere != SphereState.connecting || connected,
-        canRetryKey: (keyStatus is SonarKeyFailed && !recovery.wanted) || needsAdmin,
-        retryLabel: needsAdmin ? 'Перезапустить с правами администратора' : 'Попробовать ещё раз',
+        tappable:
+            !disconnecting &&
+            !recovery.paused &&
+            (recovery.wanted || status.valueOrNull is Connecting || sphere != SphereState.connecting),
+        canRetryKey: !recovery.paused && (needsAdmin || recovery.retryScheduled),
+        retryLabel: needsAdmin ? 'Перезапустить с правами администратора' : 'Повторить сейчас',
         channelEnabled: hasProfile,
       ),
       banner: const SonarUpdateBanner(),
       onTap: onTap,
-      onRetryKey: needsAdmin ? () => SonarWindows.restartAsAdmin(ref) : onTap,
+      onRetryKey: needsAdmin
+          ? () => SonarWindows.restartAsAdmin(ref)
+          : ref.read(sonarConnectionRecoveryProvider.notifier).retryNow,
+      onBrowserProxy: tunFailure && !proxyMode && !recovery.paused ? useBrowserProxy : null,
       onMode: (v) => ref.read(rulesNotifierProvider.notifier).setSonarSmart(v),
       onChannel: () => showSonarChannels(context),
       onSettings: () => context.go('/settings'),
     );
   }
 
-  static String _failureText(AsyncValue<ConnectionStatus> status) => switch (status) {
-    AsyncValue(valueOrNull: Disconnected(connectionFailure: final f?)) => f.toString(),
-    AsyncError(:final error) => error.toString(),
-    _ => '',
+  static Object? _connectionFailure(AsyncValue<ConnectionStatus> status) => switch (status) {
+    AsyncValue(valueOrNull: Disconnected(:final connectionFailure)) => connectionFailure,
+    AsyncError(:final error) => error,
+    _ => null,
   };
 
   static bool _needsAdmin(AsyncValue<ConnectionStatus> status) {
-    final failure = _failureText(status);
-    return failure.contains('missingPrivilege') || failure.contains('Access is denied');
+    final failure = _connectionFailure(status);
+    return Platform.isWindows && (failure is MissingPrivilege || failure.toString().contains('Access is denied'));
   }
 
   static String _failure(AsyncValue<ConnectionStatus> status) {
@@ -180,8 +220,10 @@ class SonarHome extends HookConsumerWidget {
   }
 
   static bool _hasTunnelFailure(AsyncValue<ConnectionStatus> status) {
-    final text = _failureText(status).toLowerCase();
-    return text.contains('create adapter') ||
+    final failure = _connectionFailure(status);
+    final text = failure.toString().toLowerCase();
+    return failure is TunAddressInUse ||
+        text.contains('create adapter') ||
         text.contains('configure tun interface') ||
         text.contains('open existing adapter');
   }

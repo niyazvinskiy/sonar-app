@@ -42,6 +42,9 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
     var logCallback: ((Boolean) -> Unit)? = null
     val serviceStatus = MutableLiveData(Status.Stopped)
     val serviceAlerts = MutableLiveData<ServiceEvent?>(null)
+    private var startResult: ((String?) -> Unit)? = null
+    private var permissionPending = false
+    private var startGeneration = 0
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -72,42 +75,74 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
     }
 
     @SuppressLint("NewApi")
-    fun startService() {
+    fun requestServiceStart(onResult: (String?) -> Unit) {
+        cancelServiceStart()
+        startResult = onResult
+        serviceAlerts.value = null
+        if (permissionPending) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ServiceNotification.checkPermission()) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            permissionPending = true
+            try {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } catch (e: Exception) {
+                permissionPending = false
+                failServiceStart(Alert.RequestNotificationPermission, e.message)
+            }
             return
         }
         startService0()
     }
 
+    fun cancelServiceStart() {
+        startGeneration++
+        finishServiceStart("cancelled")
+    }
+
+    private fun finishServiceStart(result: String?) {
+        val callback = startResult
+        startResult = null
+        callback?.invoke(result)
+    }
+
+    private fun failServiceStart(alert: Alert, message: String?) {
+        onServiceAlert(alert, message)
+        finishServiceStart(alert.name)
+    }
+
     private fun startService0() {
+        if (startResult == null) return
+        val generation = startGeneration
         lifecycleScope.launch(Dispatchers.IO) {
             if (Settings.rebuildServiceMode()) {
                 connection.reconnect()
             }
-            if (Settings.serviceMode == ServiceMode.VPN) {
-                if (prepare()) {
-                    return@launch
-                }
-            }
-            val intent = Intent(Application.application, Settings.serviceClass())
             withContext(Dispatchers.Main) {
-                ContextCompat.startForegroundService(this@MainActivity, intent)
+                if (generation != startGeneration || startResult == null) return@withContext
+                if (Settings.serviceMode == ServiceMode.VPN && prepare()) return@withContext
+                try {
+                    val intent = com.hiddify.hiddify.bg.BoxService.uiStartIntent()
+                    ContextCompat.startForegroundService(this@MainActivity, intent)
+                    finishServiceStart(null)
+                } catch (e: Exception) {
+                    failServiceStart(Alert.StartService, e.message)
+                }
             }
         }
     }
 
-    private suspend fun prepare() = withContext(Dispatchers.Main) {
-        try {
+    private fun prepare(): Boolean {
+        return try {
             val intent = VpnService.prepare(this@MainActivity)
             if (intent != null) {
+                permissionPending = true
                 prepareLauncher.launch(intent)
                 true
             } else {
                 false
             }
         } catch (e: Exception) {
-            onServiceAlert(Alert.RequestVPNPermission, e.message)
+            permissionPending = false
+            failServiceStart(Alert.RequestVPNPermission, e.message)
             true
         }
     }
@@ -115,8 +150,10 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
         registerForActivityResult(
             ActivityResultContracts.RequestPermission(),
         ) { isGranted ->
+            permissionPending = false
+            if (startResult == null) return@registerForActivityResult
             if (Settings.dynamicNotification && !isGranted) {
-                onServiceAlert(Alert.RequestNotificationPermission, null)
+                failServiceStart(Alert.RequestNotificationPermission, null)
             } else {
                 startService0()
             }
@@ -126,10 +163,12 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
         registerForActivityResult(
             ActivityResultContracts.StartActivityForResult(),
         ) { result ->
+            permissionPending = false
+            if (startResult == null) return@registerForActivityResult
             if (result.resultCode == RESULT_OK) {
                 startService0()
             } else {
-                onServiceAlert(Alert.RequestVPNPermission, null)
+                failServiceStart(Alert.RequestVPNPermission, null)
             }
         }
 
@@ -145,6 +184,7 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
 
 
     override fun onDestroy() {
+        cancelServiceStart()
         connection.disconnect()
         super.onDestroy()
     }
@@ -167,7 +207,7 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
     ) {
         if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startService()
+                startService0()
             } else onServiceAlert(Alert.RequestNotificationPermission, null)
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -176,10 +216,10 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == VPN_PERMISSION_REQUEST_CODE) {
-            if (resultCode == RESULT_OK) startService()
+            if (resultCode == RESULT_OK) startService0()
             else onServiceAlert(Alert.RequestVPNPermission, null)
         } else if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
-            if (resultCode == RESULT_OK) startService()
+            if (resultCode == RESULT_OK) startService0()
             else onServiceAlert(Alert.RequestNotificationPermission, null)
         }
     }

@@ -192,7 +192,7 @@ void main() {
     ),
     'connected': SonarHomeData(
       sphere: SphereState.connected,
-      title: 'Всё открыто',
+      title: 'Соединение защищено',
       subtitle: 'Лучший канал · через Sonar только заблокированное',
       ping: 51,
       connectedSince: DateTime.now().subtract(const Duration(minutes: 12, seconds: 34)),
@@ -204,11 +204,11 @@ void main() {
     'failed': const SonarHomeData(
       sphere: SphereState.failed,
       title: 'Не удалось подключиться',
-      subtitle: 'Попробуйте подключиться ещё раз. Если не помогает, выберите канал «Запасной 443».',
+      subtitle: 'Проверьте доступ к сети и повторите подключение.',
     ),
     'all-through': SonarHomeData(
       sphere: SphereState.connected,
-      title: 'Всё открыто',
+      title: 'Соединение защищено',
       subtitle: 'Основной · через Sonar всё, кроме РФ',
       smart: false,
       channel: 'Основной',

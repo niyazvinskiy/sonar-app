@@ -18,6 +18,8 @@ class CoreInterface {
     return false;
   }
 
+  void cancelPendingStart() {}
+
   Future<bool> stop() async {
     return false;
   }
