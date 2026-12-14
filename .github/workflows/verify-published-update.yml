@@ -1,0 +1,79 @@
+name: Verify published Sonar updates
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [both, windows, android]
+        default: both
+permissions:
+  contents: read
+
+# Install only the pinned baseline. The running app must discover, download
+# and install the latest public release itself. No VPN profile is created.
+jobs:
+  windows:
+    if: inputs.platform != 'android'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Observe Windows setup and restart on a clean runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://github.com/niyazvinskiy/sonar-app/releases'
+          $latest = (Invoke-RestMethod 'https://api.github.com/repos/niyazvinskiy/sonar-app/releases/latest').tag_name
+          $target = $latest -replace '^sonar-v',''
+          if ([version]$target -le [version]'1.6.2') { throw 'No newer release' }
+          $setup = Join-Path $env:RUNNER_TEMP baseline.exe
+          Invoke-WebRequest "$base/download/sonar-v1.6.2/Sonar-Windows-Setup-x64.exe" -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '5bad6d5cf2edd0ed70aea0fee6d3b113ff6ec9f3250b8a995accdcd98e08c9e5') { throw 'Invalid baseline' }
+          $app = Join-Path $env:ProgramFiles 'Sonar\Sonar.exe'
+          $prefs = New-Item -ItemType Directory -Force "$env:APPDATA\Sonar\Sonar"
+          '{"flutter.sonar_auto_connect":false,"flutter.sonar_connection_wanted":false}' |
+            Set-Content (Join-Path $prefs.FullName shared_preferences.json)
+          $proc = Start-Process $setup -WindowStyle Hidden -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/ALLUSERS' -PassThru
+          if (!$proc.WaitForExit(120000) -or $proc.ExitCode -ne 0) { throw 'Baseline setup failed' }
+          for ($i=0; $i -lt 60; $i++) {
+            $version = if (Test-Path $app) { (Get-Item $app).VersionInfo.ProductVersion -replace '\+.*','' }
+            $instances = @(Get-Process Sonar -ErrorAction SilentlyContinue | Where-Object Path -eq $app)
+            if ($i % 6 -eq 0) {
+              Write-Output "Version $version, expected $target, processes $($instances.Count)"
+              Get-ChildItem "$env:TEMP\sonar-update" -ErrorAction SilentlyContinue | Select-Object Name,Length
+            }
+            if ($version -eq $target -and $instances.Count -eq 1) {
+              Start-Sleep -Seconds 10
+              $alive = Get-Process -Id $instances[0].Id -ErrorAction SilentlyContinue
+              if ($alive -and $alive.Path -eq $app -and $alive.Responding) {
+                Write-Output "Verified automatic Windows update 1.6.2 -> $version and restart"
+                exit 0
+              }
+            }
+            Start-Sleep -Seconds 5
+          }
+          throw 'Windows did not finish updating'
+
+  android:
+    if: inputs.platform != 'windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare disposable emulator and verify baseline
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          curl --retry 3 -fsSL https://github.com/niyazvinskiy/sonar-app/releases/download/sonar-v1.6.2/Sonar-Android-x86_64.apk -o /tmp/baseline.apk
+          echo "13be266b5c4307a6429e6c756a405db342d93cd25c68f78c1c324d70fb40b4a2  /tmp/baseline.apk" | sha256sum -c
+          curl --retry 3 -fsSL https://api.github.com/repos/niyazvinskiy/sonar-app/releases/latest | jq -er '.tag_name | sub("^sonar-v";"")' >/tmp/expected
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/verify-published-android.sh
