@@ -104,6 +104,48 @@ $script'''),
     );
   }
 
+  test('production launcher acknowledges, waits for app exit and starts a committed setup once', () async {
+    final old = await Process.start(executable, ['hold']);
+    final ack = File('${temporary.path}\\helper.ready');
+    final commit = File('${temporary.path}\\helper.commit');
+    final script = windowsUpdateScript(
+      installer: installer,
+      executable: executable,
+      oldProcessId: old.pid,
+      logPath: '${temporary.path}\\helper.log',
+      acknowledgementPath: ack.path,
+      permissionPath: commit.path,
+      installationDirectory: temporary.path,
+      taskName: 'Sonar fixture $pid',
+    );
+    try {
+      final helper = await startSonarUpdateHelper(
+        'function Get-ScheduledTask { return \$null }\n$script',
+        environment: {
+          'SONAR_RESTART_MARKER': restarted.path,
+          'SONAR_INSTALL_ARGS': invocation.path,
+          'SONAR_INSTALL_EXIT': '0',
+        },
+      );
+      for (var i = 0; i < 150 && !await ack.exists(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(await ack.exists(), true);
+      await commit.create(exclusive: true);
+      expect(await invocation.exists(), false);
+      old.kill();
+      await old.exitCode;
+      expect(await helper.exitCode.timeout(const Duration(seconds: 15)), 0);
+      expect(await invocation.readAsLines(), contains('/DIR=${temporary.path}'));
+      for (var i = 0; i < 80 && !await restarted.exists(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(await restarted.readAsLines(), ['start']);
+    } finally {
+      old.kill();
+    }
+  });
+
   test('a late helper cannot start a second setup after direct handoff', () async {
     final result = await run(exitCode: 0, permissionPath: '${temporary.path}\\not-granted');
     expect(result.exitCode, 0);

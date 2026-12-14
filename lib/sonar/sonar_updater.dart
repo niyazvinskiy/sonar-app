@@ -424,13 +424,15 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
             acknowledgementPath: acknowledgement.path,
             permissionPath: permission.path,
           );
-          final shell = '${Platform.environment['SystemRoot']}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-          await Process.start(shell, windowsPowerShellArguments(script), mode: ProcessStartMode.detached);
+          final helper = await startSonarUpdateHelper(script);
+          int? earlyExit;
+          unawaited(helper.exitCode.then<void>((code) => earlyExit = code));
           final deadline = DateTime.now().add(const Duration(seconds: 15));
-          while (!await acknowledgement.exists()) {
+          while (earlyExit == null && !await acknowledgement.exists()) {
             if (DateTime.now().isAfter(deadline)) throw TimeoutException('Помощник установки не запустился');
             await Future<void>.delayed(const Duration(milliseconds: 100));
           }
+          if (earlyExit != null) throw StateError('Помощник завершился до установки, код $earlyExit');
         } catch (error) {
           _log.warning('Помощник недоступен, запускаю установщик Sonar напрямую: $error');
           if (!await verifySonarUpdate(installer, _downloadSize, digest)) {

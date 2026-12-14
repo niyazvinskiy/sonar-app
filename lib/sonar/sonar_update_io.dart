@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -209,6 +210,18 @@ try {
 }
 exit \$outcome
 ''';
+}
+
+/// Windows PowerShell can exit before executing its first command when Dart
+/// launches it detached. Give it valid standard handles and drain diagnostic
+/// output. The acknowledged helper waits for the caller's PID to exit.
+Future<Process> startSonarUpdateHelper(String script, {Map<String, String>? environment}) async {
+  final shell = '${Platform.environment['SystemRoot']}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  final helper = await Process.start(shell, windowsPowerShellArguments(script), environment: environment);
+  unawaited(helper.stdout.drain<void>());
+  unawaited(helper.stderr.drain<void>());
+  await helper.stdin.close();
+  return helper;
 }
 
 List<String> windowsPowerShellArguments(String script) => [
