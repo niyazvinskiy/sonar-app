@@ -1,11 +1,24 @@
 import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hiddify/features/profile/notifier/profiles_update_notifier.dart';
 import 'package:hiddify/sonar/connection_recovery.dart';
 import 'package:hiddify/sonar/sonar_endpoint.dart';
 import 'package:hiddify/sonar/sonar_update_io.dart';
 
 void main() {
+  test('the production scheduler accepts its polling interval and actually starts', () async {
+    final first = Completer<void>();
+    final scheduler = ForegroundProfilesUpdateNotifier.schedulerFor(() async {
+      first.complete();
+    });
+    scheduler.start();
+    try {
+      await first.future.timeout(const Duration(seconds: 5));
+    } finally {
+      await scheduler.stop();
+    }
+  });
   const old = 'https://${SonarEndpoint.legacy}/test/s/example?x=3';
   const current = 'https://${SonarEndpoint.current}/test/s/example?x=3';
   test('migration only handles Sonar HTTPS URLs and preserves their path', () {

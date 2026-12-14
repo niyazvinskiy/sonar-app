@@ -21,29 +21,24 @@ class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifie
   static const prefKey = "profiles_update_check";
   static const interval = Duration(seconds: 30);
 
+  static NeatPeriodicTaskScheduler schedulerFor(Future<void> Function() task) => NeatPeriodicTaskScheduler(
+    name: 'profiles update worker',
+    interval: interval,
+    minCycle: const Duration(seconds: 10),
+    timeout: const Duration(minutes: 5),
+    task: task,
+  );
+
   @override
   Stream<ProfileUpdateStatus?> build() {
-    var cycleCount = 0;
-    _scheduler = NeatPeriodicTaskScheduler(
-      name: 'profiles update worker',
-      interval: interval,
-      timeout: const Duration(minutes: 5),
-      task: () async {
-        loggy.debug("cycle [${cycleCount++}]");
-        await updateProfiles();
-      },
-    );
-
-    ref.onDispose(() async {
-      await _scheduler?.stop();
-      _scheduler = null;
-    });
-
     if (ref.watch(Preferences.introCompleted)) {
-      loggy.debug("intro done, starting");
-      _scheduler?.start();
-    } else {
-      loggy.debug("intro in process, skipping");
+      final scheduler = schedulerFor(updateProfiles);
+      _scheduler = scheduler;
+      scheduler.start();
+      ref.onDispose(() async {
+        _scheduler = null;
+        await scheduler.stop();
+      });
     }
     return const Stream.empty();
   }
