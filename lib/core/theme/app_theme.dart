@@ -113,19 +113,19 @@ class AppTheme {
 
   ThemeData darkTheme(ColorScheme? darkColorScheme) {
     // Sonar: свои цвета вместо системных, как на сайте
-    final ColorScheme scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF8FA1C9), brightness: Brightness.dark)
+    final ColorScheme scheme = ColorScheme.fromSeed(seedColor: const Color(0xFFAB86FC), brightness: Brightness.dark)
         .copyWith(
-          surface: const Color(0xFF0E1630),
-          surfaceContainerLowest: const Color(0xFF070B16),
-          surfaceContainerLow: const Color(0xFF0E1630),
-          surfaceContainer: const Color(0xFF131C38),
-          surfaceContainerHigh: const Color(0xFF1A2442),
-          surfaceContainerHighest: const Color(0xFF1E2D4A),
-          primary: const Color(0xFFDDE2E8),
-          onPrimary: const Color(0xFF070B16),
-          primaryContainer: const Color(0xFF1E2D4A),
+          surface: const Color(0xFF10101E),
+          surfaceContainerLowest: const Color(0xFF090913),
+          surfaceContainerLow: const Color(0xFF10101E),
+          surfaceContainer: const Color(0xFF171726),
+          surfaceContainerHigh: const Color(0xFF242338),
+          surfaceContainerHighest: const Color(0xFF322B4E),
+          primary: SonarPalette.blueDeep,
+          onPrimary: const Color(0xFF090913),
+          primaryContainer: const Color(0xFF322B4E),
           onPrimaryContainer: const Color(0xFFF6F7F9),
-          secondaryContainer: const Color(0xFF1E2D4A),
+          secondaryContainer: const Color(0xFF322B4E),
           onSecondaryContainer: const Color(0xFFDDE2E8),
           onSurface: const Color(0xFFF6F7F9),
           onSurfaceVariant: const Color(0xFFAEB6C2),
@@ -292,9 +292,9 @@ class AppTheme {
     );
   }
 
-  static const _night0 = Color(0xFF070B16);
-  static const _night1 = Color(0xFF0E1630);
-  static const _night2 = Color(0xFF1E2D4A);
+  static const _night0 = Color(0xFF090913);
+  static const _night1 = Color(0xFF10101E);
+  static const _night2 = Color(0xFF322B4E);
   static const _mist = Color(0xFFDDE2E8);
   static const _feather = Color(0xFFAEB6C2);
   static const _paper = Color(0xFFF6F7F9);

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
@@ -121,7 +122,7 @@ class SonarHome extends HookConsumerWidget {
       SphereState.connected when proxyMode => 'Прокси включён',
       SphereState.connected when delay > 0 && !validDelay => 'Канал не ответил',
       SphereState.connected when !validDelay => 'VPN подключён',
-      SphereState.connected => 'Соединение защищено',
+      SphereState.connected => 'Подключено',
       SphereState.connecting when status.valueOrNull == null => 'Запускаю Sonar…',
       SphereState.connecting => 'Подключаю VPN…',
       SphereState.failed => 'Не удалось подключиться',
@@ -130,8 +131,8 @@ class SonarHome extends HookConsumerWidget {
     final subtitle = switch (sphere) {
       _ when tunFailure =>
         recovery.retryScheduled
-            ? 'Windows не открыла сетевой адаптер Sonar. Повторю попытку автоматически.'
-            : 'Windows не открыла сетевой адаптер Sonar. Можно повторить попытку или включить прокси для браузера.',
+            ? 'Отключите другой VPN, если он включён. Sonar повторит попытку автоматически.'
+            : 'Отключите другой VPN и повторите попытку или включите прокси для браузера.',
       _ when recovery.wanted && recovery.retryScheduled =>
         'Повторю попытку автоматически. Вы можете запустить её сразу.',
       _ when failure is MissingVpnPermission => 'Нажмите «Подключить снова» и разрешите создание VPN в Android.',
@@ -171,6 +172,7 @@ class SonarHome extends HookConsumerWidget {
         subtitle: subtitle,
         smart: smart,
         channel: channel,
+        version: ref.watch(appInfoProvider).valueOrNull?.presentVersion ?? '',
         ping: validDelay ? delay : 0,
         connectedSince: since.value,
         down: stats?.downlink.toInt() ?? 0,
@@ -225,6 +227,7 @@ class SonarHome extends HookConsumerWidget {
     return failure is TunAddressInUse ||
         text.contains('create adapter') ||
         text.contains('configure tun interface') ||
+        text.contains('set ipv4 address') ||
         text.contains('open existing adapter');
   }
 }

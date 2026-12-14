@@ -11,7 +11,7 @@ Future<void> showSonarChannels(BuildContext context) => showModalBottomSheet<voi
   context: context,
   isScrollControlled: true,
   backgroundColor: Colors.transparent,
-  barrierColor: SonarPalette.ink.withValues(alpha: .35),
+  barrierColor: Colors.black54,
   builder: (_) => const SonarChannelSheet(),
 );
 
@@ -69,7 +69,7 @@ class SonarChannelSheet extends HookConsumerWidget {
           end: Alignment.bottomCenter,
           colors: [SonarPalette.canvas, SonarPalette.canvas],
         ),
-        border: Border(top: BorderSide(color: Colors.white)),
+        border: Border(top: BorderSide(color: SonarPalette.line)),
       ),
       padding: EdgeInsets.fromLTRB(18, 10, 18, 18 + MediaQuery.paddingOf(context).bottom),
       child: SingleChildScrollView(
@@ -85,11 +85,11 @@ class SonarChannelSheet extends HookConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            Text('Канал', style: SonarText.title.copyWith(fontSize: 24)),
+            Text('Германия · Франкфурт', style: SonarText.title.copyWith(fontSize: 24)),
             const SizedBox(height: 4),
             const Text(
-              'Обычно ничего выбирать не нужно: Sonar держит один живой канал и сам переходит '
-              'на запасной, если текущий перестал отвечать. Переключение может прервать соединение.',
+              'В автоматическом режиме Sonar переключится '
+              'на запасной канал, если текущий перестанет отвечать.',
               style: SonarText.hint,
             ),
             const SizedBox(height: 16),

@@ -6,6 +6,7 @@ import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/profile_notifier.dart';
+import 'package:hiddify/sonar/sonar_endpoint.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:meta/meta.dart';
 import 'package:neat_periodic_task/neat_periodic_task.dart';
@@ -18,7 +19,7 @@ typedef ProfileUpdateStatus = ({String name, bool success});
 @Riverpod(keepAlive: true)
 class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifier with AppLogger {
   static const prefKey = "profiles_update_check";
-  static const interval = Duration(minutes: 15);
+  static const interval = Duration(seconds: 30);
 
   @override
   Stream<ProfileUpdateStatus?> build() {
@@ -67,7 +68,10 @@ class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifie
     try {
       final previousRun = DateTime.tryParse(ref.read(sharedPreferencesProvider).requireValue.getString(prefKey) ?? "");
 
-      if (!force && previousRun != null && previousRun.add(interval) > DateTime.now()) {
+      if (!force &&
+          previousRun != null &&
+          previousRun.add(const Duration(seconds: 15)) > DateTime.now() &&
+          previousRun.isBefore(DateTime.now())) {
         loggy.debug("too soon! previous run: [$previousRun]");
         return;
       }
@@ -86,7 +90,12 @@ class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifie
           .first;
 
       final toUpdate = remoteProfiles.where((profile) {
-        final updateInterval = profile.options?.updateInterval;
+        final updateInterval = SonarEndpoint.interval(
+          profile.url,
+          profile.options?.updateInterval,
+          disabled: profile.userOverride?.isAutoUpdateDisable ?? false,
+          overrideHours: profile.userOverride?.updateInterval,
+        );
         final shouldUpdate =
             force || updateInterval != null && updateInterval <= DateTime.now().difference(profile.lastUpdate);
         if (!shouldUpdate) {

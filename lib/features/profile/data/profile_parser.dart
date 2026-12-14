@@ -13,6 +13,7 @@ import 'package:hiddify/features/profile/model/profile_failure.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/singbox/model/singbox_proxy_type.dart';
+import 'package:hiddify/sonar/sonar_endpoint.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:meta/meta.dart';
@@ -159,7 +160,7 @@ class ProfileParser with InfraLogger {
 
     final rs = await _httpClient
         .download(
-          url.trim(),
+          SonarEndpoint.resolve(url.trim()),
           tempFilePath,
           cancelToken: cancelToken,
           userAgent: _ref.read(ConfigOptions.useXrayCoreWhenPossible)
@@ -403,6 +404,16 @@ class ProfileParser with InfraLogger {
           if (int.tryParse(updateIntervalStr.trim()) case final hours? when hours > 0) {
             options = ProfileOptions(updateInterval: Duration(hours: hours));
           }
+        }
+
+        if (profile is RemoteProfileEntity && SonarEndpoint.owns(profile.url)) {
+          final interval = SonarEndpoint.interval(
+            profile.url,
+            options?.updateInterval,
+            disabled: isAutoUpdateDisable,
+            overrideHours: profile.userOverride?.updateInterval,
+          );
+          options = interval == null ? null : ProfileOptions(updateInterval: interval);
         }
 
         SubscriptionInfo? subInfo;

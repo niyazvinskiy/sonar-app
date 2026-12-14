@@ -75,10 +75,20 @@ class SonarIntro extends HookConsumerWidget {
                     // Обновление проверяется и здесь: старая сборка обновится до первого «Начать»
                     const SonarUpdateBanner(),
                     const SizedBox(height: 12),
-                    SonarSphere(state: sphere, size: 280, onTap: busy ? null : start, semanticLabel: 'Начать'),
+                    Stack(
+                      alignment: Alignment.bottomCenter,
+                      children: [
+                        const SizedBox(
+                          height: 228,
+                          width: double.infinity,
+                          child: Image(image: AssetImage('assets/images/sonar-earth.png'), fit: BoxFit.cover),
+                        ),
+                        SonarSphere(state: sphere, size: 106, onTap: busy ? null : start, semanticLabel: 'Начать'),
+                      ],
+                    ),
                     const SizedBox(height: 12),
                     const Text(
-                      'Всё открыто.\nПинг на месте.',
+                      'Sonar VPN',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'Jost',
@@ -91,7 +101,7 @@ class SonarIntro extends HookConsumerWidget {
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'YouTube, Discord, Instagram и нейросети открываются, а игры и российские сайты идут напрямую. '
+                      'Сервер во Франкфурте. Sonar выберет доступный канал и подключит VPN. '
                       'Личный ключ создастся сам: без регистрации и настроек.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontFamily: 'Jost', fontSize: 16, height: 1.5, color: feather),

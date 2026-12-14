@@ -16,7 +16,7 @@ class SonarAurora extends StatelessWidget {
           ? const LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [SonarPalette.canvas, Color(0xFFE8F0FC)],
+              colors: [SonarPalette.canvas, Color(0xFF141326)],
             )
           : SonarPalette.hero,
     ),

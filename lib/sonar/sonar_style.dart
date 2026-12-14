@@ -3,22 +3,22 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:hiddify/sonar/sonar_sphere.dart';
 
-/// Shared palette for the reference-led blue and porcelain Sonar interface.
+/// Shared night palette for the dashboard, channels and settings.
 abstract class SonarPalette {
-  static const sky = Color(0xFF5BC4ED);
-  static const blue = Color(0xFF3279F5);
-  static const blueDeep = Color(0xFF1466D8);
-  static const canvas = Color(0xFFEEF2F7);
-  static const ink = Color(0xFF152332);
-  static const muted = Color(0xFF526478);
-  static const line = Color(0xFFDCE4ED);
+  static const sky = Color(0xFFC9BAFF);
+  static const blue = Color(0xFFAF80FF);
+  static const blueDeep = Color(0xFFC6ABFF);
+  static const canvas = Color(0xFF090912);
+  static const ink = Color(0xFFF9F8FF);
+  static const muted = Color(0xFFB8B8D0);
+  static const line = Color(0xFF33334A);
   static const white = Colors.white;
-  static const success = Color(0xFF16764E);
-  static const failure = Color(0xFFB32C47);
+  static const success = Color(0xFF78ED97);
+  static const failure = Color(0xFFFF8CA5);
   static const hero = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF399BC6), Color(0xFF278BDC), Color(0xFF3279F5)],
+    colors: [Color(0xFF17142B), Color(0xFF090912), Color(0xFF0A0913)],
   );
 }
 
@@ -98,8 +98,12 @@ abstract class SonarText {
 /// Тональный слой ночной воды. Выбор читается без свечения и размытия.
 BoxDecoration sonarGlass({double radius = 16, bool active = false, Color? glow}) => BoxDecoration(
   borderRadius: BorderRadius.circular(radius),
-  color: active ? const Color(0xFFE1EDFF) : Colors.white,
-  border: Border.all(color: active ? SonarPalette.blue : Colors.white),
+  gradient: LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: active ? const [Color(0xFF392C5E), Color(0xFF221D39)] : const [Color(0xFF191927), Color(0xFF10101D)],
+  ),
+  border: Border.all(color: active ? SonarPalette.blue : SonarPalette.line),
 );
 
 /// Пинг цветом: быстрый бирюзовый, средний янтарный, плохой розовый.
@@ -108,7 +112,7 @@ Color sonarPingColor(int ms) => ms <= 0
     : ms < 90
     ? SonarPalette.success
     : ms < 220
-    ? const Color(0xFF875A09)
+    ? const Color(0xFFFBC76B)
     : SonarPalette.failure;
 
 String sonarSpeed(int bytesPerSecond) {

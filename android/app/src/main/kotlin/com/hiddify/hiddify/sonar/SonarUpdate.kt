@@ -35,7 +35,7 @@ import java.net.URL
 /**
  * Обновления Sonar на Android без участия человека.
  *
- * Пока работает VPN, раз в 6 часов смотрим последний выпуск на GitHub, качаем APK
+ * Пока работает VPN, раз в 10 минут смотрим последний выпуск на GitHub, качаем APK
  * в фоне и ставим его через системный установщик, когда экран погашен. Android 12+
  * разрешает приложению молча обновлять само себя; на старых версиях и в первый раз
  * система может спросить подтверждение, тогда приходит уведомление «Нажмите, чтобы
@@ -50,7 +50,7 @@ object SonarUpdate {
     private const val CHANNEL_ID = "sonar-update"
     private const val NOTIFICATION_ID = 7301
     private const val PREFS = "sonar_update"
-    private const val EVERY_MS = 6 * 60 * 60 * 1000L
+    private const val EVERY_MS = 10 * 60 * 1000L
     const val ACTION_STATUS = "app.sonar.vpn.UPDATE_STATUS"
 
     /** Видно ли сейчас окно Sonar: тогда подтверждение показываем сразу, а не уведомлением. */
@@ -73,10 +73,10 @@ object SonarUpdate {
                 val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 if (System.currentTimeMillis() - prefs.getLong("checked", 0) >= EVERY_MS) {
                     val ok = runCatching { checkAndInstall(app) }.onFailure { Log.w(TAG, "update check failed", it) }
-                    // Не вышло: отметку не ставим, следующая попытка через полчаса, а не через 6 часов
+                    // Не вышло: отметку не ставим, следующая попытка в следующем цикле
                     if (ok.isSuccess) prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
                 }
-                delay(30 * 60 * 1000L)
+                delay(EVERY_MS)
             }
         }
     }
@@ -102,6 +102,7 @@ object SonarUpdate {
         val file = File(dir, "$tag-$name")
         val size = asset.optLong("size")
         val digest = if (asset.isNull("digest")) null else asset.getString("digest")
+        check(!digest.isNullOrBlank()) { "Нет SHA256 обновления" }
         if (!verifySonarApk(file, size, digest)) {
             file.delete()
             // недокачанный кусок этого же файла оставляем: докачаем с места обрыва
@@ -310,6 +311,12 @@ class SonarUpdatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val path = call.argument<String>("path")
                 val version = call.argument<String>("version") ?: ""
                 if (path == null) return result.error("path", "нет файла", null)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+                    val permission = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(permission) }
+                    return result.error("permission", "Нужно разрешение на установку из Sonar", null)
+                }
                 Thread {
                     runCatching { SonarUpdate.install(context, File(path), version) }
                         .onSuccess { android.os.Handler(android.os.Looper.getMainLooper()).post { result.success(true) } }

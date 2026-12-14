@@ -41,6 +41,20 @@ Future<File> stageSonarWindowsUpdate({
   }
 }
 
+/// Rotate transport and URL independently, keeping one verified partial file.
+List<(bool, String)> sonarDownloadRoutes(String url, Object? id, {required bool viaVpn}) {
+  final alternative = id is int && id > 0
+      ? 'https://api.github.com/repos/niyazvinskiy/sonar-app/releases/assets/$id'
+      : url;
+  return [
+    if (viaVpn) (true, url),
+    (false, url),
+    if (viaVpn) (true, alternative),
+    (false, alternative),
+    if (!viaVpn) (false, url),
+  ];
+}
+
 /// One resumable attempt. A failed transfer leaves only .part; callers retry on
 /// another route. A 206 must describe the precise bytes that will be appended.
 Future<void> downloadSonarUpdate({
@@ -67,7 +81,10 @@ Future<void> downloadSonarUpdate({
   }
   final response = await dio.get<ResponseBody>(
     url,
-    options: Options(responseType: ResponseType.stream, headers: {if (have > 0) 'Range': 'bytes=$have-'}),
+    options: Options(
+      responseType: ResponseType.stream,
+      headers: {'Accept': 'application/octet-stream', if (have > 0) 'Range': 'bytes=$have-'},
+    ),
   );
   final body = response.data;
   if (body == null) throw const FormatException('Пустой ответ загрузки обновления');

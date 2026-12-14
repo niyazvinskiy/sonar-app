@@ -12,9 +12,9 @@ import 'package:window_manager/window_manager.dart';
 
 part 'window_notifier.g.dart';
 
-// Sonar: вертикальное окно, как у плеера
+// A compact minimum keeps tall and split-screen layouts usable.
 const minimumWindowSize = Size(380, 620);
-const defaultWindowSize = Size(460, 780);
+const defaultWindowSize = Size(1080, 720);
 
 @Riverpod(keepAlive: true)
 class WindowNotifier extends _$WindowNotifier with AppLogger {

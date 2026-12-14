@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:hiddify/sonar/sonar_endpoint.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -17,15 +18,15 @@ abstract class Sonar {
   static const profileName = 'Sonar';
 
   /// Где стоит сервер: показывается на главном экране в сети
-  static const serverCity = 'Хельсинки';
+  static const serverCity = 'Франкфурт';
 
   /// Shared colors for legacy screens; the home uses SonarPalette.
-  static const night0 = 0xFFEEF2F7;
-  static const night1 = 0xFFFFFFFF;
-  static const night2 = 0xFFE3EDF9;
-  static const mist = 0xFF34495E;
-  static const feather = 0xFF526478;
-  static const paper = 0xFF152332;
+  static const night0 = 0xFF090912;
+  static const night1 = 0xFF10101E;
+  static const night2 = 0xFF222238;
+  static const mist = 0xFFE4DEFC;
+  static const feather = 0xFFBCBAD1;
+  static const paper = 0xFFF9F8FF;
 
   static String get platform => Platform.isWindows
       ? 'windows'
@@ -84,7 +85,7 @@ Future<SonarKey> sonarIssueKey(SharedPreferences prefs) async {
     for (var attempt = 1; ; attempt++) {
       try {
         final r = await dio.post<dynamic>(
-          '${Sonar.api}/v1/register',
+          '${SonarEndpoint.resolve(Sonar.api)}/v1/register',
           data: {'device': device, 'platform': Sonar.platform},
         );
         final data = r.data is Map ? (r.data as Map).cast<String, dynamic>() : const <String, dynamic>{};

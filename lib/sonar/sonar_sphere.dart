@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:hiddify/sonar/sonar_style.dart';
 
 enum SphereState { idle, connecting, connected, failed }
 
-/// Glass-blue power control, seated in a porcelain ring at the panel seam.
+/// Power control with a luminous rim and a separate pending state.
 class SonarSphere extends StatelessWidget {
   const SonarSphere({super.key, required this.state, this.mood, this.onTap, this.size = 190, this.semanticLabel});
   final SphereState state;
@@ -15,74 +14,55 @@ class SonarSphere extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    final failed = state == SphereState.failed;
+    final busy = state == SphereState.connecting;
+    final glow = state == SphereState.failed ? SonarPalette.failure : SonarPalette.blue;
+    final live = state == SphereState.connected;
     return Semantics(
       label: semanticLabel,
       button: true,
       enabled: onTap != null,
-      child: SizedBox.square(
-        dimension: size,
+      child: Container(
+        width: size,
+        height: size,
+        padding: EdgeInsets.all(size * .043),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: SweepGradient(colors: [glow, const Color(0xFF9C59FF), glow, Colors.white, glow]),
+          boxShadow: [
+            BoxShadow(
+              color: glow.withValues(alpha: live ? .52 : .27),
+              blurRadius: size * .27,
+              spreadRadius: 2,
+            ),
+            BoxShadow(color: glow.withValues(alpha: .14), blurRadius: size * .5, spreadRadius: 8),
+          ],
+        ),
         child: DecoratedBox(
-          decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-          child: Padding(
-            padding: EdgeInsets.all(size * .145),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const RadialGradient(
-                  center: Alignment(-.25, -.45),
-                  radius: 1.05,
-                  colors: [Color(0xFF69D4F1), Color(0xFF1EACE4), Color(0xFF2273DC), Color(0xFF90E1F7)],
-                  stops: [0, .45, .8, 1],
-                ),
-                border: Border.all(color: const Color(0xFFB4EDFC), width: 2),
-                boxShadow: const [BoxShadow(color: Color(0x493482D2), blurRadius: 16, offset: Offset(0, 9))],
-              ),
-              child: Material(
-                color: Colors.transparent,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: onTap == null
-                      ? null
-                      : () {
-                          HapticFeedback.selectionClick();
-                          onTap!();
-                        },
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      if (state == SphereState.connecting)
-                        SizedBox.square(
-                          dimension: size * .5,
-                          child: CircularProgressIndicator(
-                            value: reduced ? .7 : null,
-                            color: Colors.white,
-                            backgroundColor: Colors.white24,
-                            strokeWidth: 2,
-                          ),
-                        ),
-                      Icon(
-                        failed ? Icons.refresh_rounded : Icons.power_settings_new_rounded,
-                        size: size * .31,
-                        color: onTap == null ? const Color(0xFFC6EAF9) : const Color(0xFFD6FCFF),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              colors: [const Color(0xFF121222), const Color(0xFF111020), glow.withValues(alpha: .52)],
+              stops: const [0, .82, 1],
+            ),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: const CircleBorder(),
+              child: Center(
+                child: busy && !MediaQuery.disableAnimationsOf(context)
+                    ? SizedBox.square(
+                        dimension: size * .34,
+                        child: const CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
+                      )
+                    : Icon(
+                        busy ? Icons.stop_rounded : Icons.power_settings_new_rounded,
+                        color: Colors.white,
+                        size: size * .41,
                       ),
-                      Positioned(
-                        top: size * .055,
-                        child: Container(
-                          width: size * .31,
-                          height: size * .06,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(80),
-                            gradient: const LinearGradient(colors: [Colors.white10, Colors.white54, Colors.white10]),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
             ),
           ),

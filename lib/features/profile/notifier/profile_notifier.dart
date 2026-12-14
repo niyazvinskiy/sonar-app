@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/haptic/haptic_service.dart';
 import 'package:hiddify/core/http_client/http_client_provider.dart';
@@ -18,6 +20,7 @@ import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/model/profile_failure.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/sonar/sonar_endpoint.dart';
 import 'package:hiddify/utils/riverpod_utils.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -158,6 +161,17 @@ class UpdateProfileNotifier extends _$UpdateProfileNotifier with AppLogger {
     state = const AsyncLoading();
     if (!isBulk) await ref.read(hapticServiceProvider.notifier).lightImpact();
     state = await AsyncValue.guard(() async {
+      // A routine refresh must not interrupt a call or a download.
+      Future<Uint8List?> snapshot() async {
+        if (!isBulk || !SonarEndpoint.owns(profile.url)) return null;
+        try {
+          return await ref.read(profilePathResolverProvider).file(profile.id).readAsBytes();
+        } on FileSystemException {
+          return null;
+        }
+      }
+
+      final previous = await snapshot();
       return await _profilesRepo
           .upsertRemote(profile.url)
           .match(
@@ -168,6 +182,7 @@ class UpdateProfileNotifier extends _$UpdateProfileNotifier with AppLogger {
             (_) async {
               loggy.info('successfully updated profile');
 
+              if (previous != null && listEquals(previous, await snapshot())) return unit;
               await ref.read(activeProfileProvider.future).then((active) async {
                 if (active != null && active.id == profile.id) {
                   await ref.read(connectionNotifierProvider.notifier).reconnect(profile);

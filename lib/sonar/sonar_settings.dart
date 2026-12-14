@@ -10,7 +10,6 @@ import 'package:hiddify/sonar/sonar_aurora.dart';
 import 'package:hiddify/sonar/sonar_style.dart';
 import 'package:hiddify/sonar/sonar_updater.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// Фон внутренних экранов: то же спокойное сияние, что в настройках. Сама страница
 /// и её шапка становятся прозрачными и лежат поверх него.
@@ -132,15 +131,19 @@ class SonarAppCard extends HookConsumerWidget {
     final (String status, String? action, VoidCallback? onAction) = switch (u.phase) {
       SonarUpdatePhase.downloading => ('Скачиваю ${u.version}… ${(u.progress * 100).round()}%', null, null),
       SonarUpdatePhase.ready => (
-        'Версия ${u.version} готова',
+        u.error == 'permission' ? 'Разрешите установку из Sonar и повторите' : 'Версия ${u.version} готова',
         Platform.isAndroid ? 'Установить' : (Platform.isMacOS ? 'Открыть' : 'Обновить'),
-        () => ref.read(sonarUpdaterProvider.notifier).install(),
+        () => ref.read(sonarUpdaterProvider.notifier).installFromButton(ref),
       ),
       SonarUpdatePhase.installing => ('Ставлю ${u.version}…', null, null),
       SonarUpdatePhase.failed => (
-        'Обновление ${u.version} не скачалось',
-        'Вручную',
-        () => launchUrl(Uri.parse(u.page), mode: LaunchMode.externalApplication),
+        u.version.isEmpty
+            ? 'Не удалось проверить обновления'
+            : u.file == null
+            ? 'Не удалось скачать ${u.version}'
+            : 'Не удалось установить ${u.version}',
+        'Повторить',
+        () => ref.read(sonarUpdaterProvider.notifier).retry(),
       ),
       SonarUpdatePhase.idle when checking.value => ('Проверяю обновления…', null, null),
       SonarUpdatePhase.idle when checked.value => ('Это последняя версия', 'Проверить', check),

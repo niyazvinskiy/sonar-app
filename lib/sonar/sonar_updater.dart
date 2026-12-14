@@ -42,7 +42,7 @@ class SonarUpdateState {
 }
 
 /// Обновления Sonar сами: новая версия ищется в релизах GitHub при запуске и раз в
-/// 6 часов, скачивается в фоне и ставится.
+/// 10 минут, скачивается в фоне и ставится.
 ///
 /// Windows и Linux ставят без вопросов, но только при выключенном VPN: живое соединение
 /// обновление не рвёт. Если VPN включён всё время, обновление встанет при следующем
@@ -66,7 +66,7 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
   @override
   SonarUpdateState build() {
     if (Platform.isIOS) return const SonarUpdateState(SonarUpdatePhase.idle);
-    _timer = Timer.periodic(const Duration(hours: 6), (_) => check());
+    _timer = Timer.periodic(const Duration(minutes: 10), (_) => check());
     ref.onDispose(() {
       _timer?.cancel();
       _retry?.cancel();
@@ -110,11 +110,17 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
       if (state.phase == SonarUpdatePhase.ready) return await _scheduleInstall();
       final current = Version.parse((await PackageInfo.fromPlatform()).version);
       final release = await _latestRelease();
-      if (release == null) return _retryIn(const Duration(hours: 1));
+      if (release == null) {
+        if (!_disposed) state = const SonarUpdateState(SonarUpdatePhase.failed, error: 'Сервер обновлений не ответил');
+        return _retryIn(const Duration(minutes: 10));
+      }
       final tag = (release['tag_name'] as String? ?? '').replaceFirst(RegExp('^(sonar-)?v'), '');
       final latest = Version.parse(tag.split('+').first);
       await _cleanup(keep: latest > current ? tag : null);
-      if (latest <= current) return;
+      if (latest <= current) {
+        if (!_disposed) state = const SonarUpdateState(SonarUpdatePhase.idle);
+        return;
+      }
 
       final page = release['html_url'] as String? ?? 'https://github.com/${Sonar.repo}/releases/latest';
       final name = _assetName;
@@ -130,23 +136,35 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
       final file = File('${dir.path}${Platform.pathSeparator}$tag-${asset['name']}');
       final size = asset['size'] as int? ?? 0;
       final digest = asset['digest'] as String?;
-      if (Platform.isWindows && digest == null) throw const FormatException('GitHub не вернул SHA256 установщика');
+      if ((Platform.isWindows || Platform.isAndroid) && digest == null) {
+        throw const FormatException('GitHub не вернул SHA256 установщика');
+      }
       _downloadSize = size;
       _downloadDigest = digest;
       if (!await verifySonarUpdate(file, size, digest)) {
         if (await file.exists()) await file.delete();
         state = SonarUpdateState(SonarUpdatePhase.downloading, version: tag, page: page);
-        await _download(asset['browser_download_url'] as String, file, size, tag, page, digest);
+        await _download(asset['browser_download_url'] as String, file, size, tag, page, digest, asset['id']);
       }
       if (_disposed) return;
       state = SonarUpdateState(SonarUpdatePhase.ready, version: tag, file: file, page: page);
+      if (Platform.isWindows) {
+        final prefs = ref.read(sharedPreferencesProvider).requireValue;
+        if (prefs.getString('sonar_install_pending') == tag) {
+          await prefs.remove('sonar_install_pending');
+          if (await SonarWindows.isAdmin()) {
+            await install();
+            return;
+          }
+        }
+      }
       await _scheduleInstall();
     } catch (e) {
       if (_disposed) return;
       _log.error('обновление не скачалось', e);
       state = SonarUpdateState(SonarUpdatePhase.failed, version: state.version, page: state.page, error: '$e');
       // плашка «не скачалось» не навсегда: через час попробуем снова
-      _retryIn(const Duration(hours: 1));
+      _retryIn(const Duration(minutes: 10));
     } finally {
       _checking = false;
     }
@@ -203,14 +221,15 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
   }
 
   /// Несколько попыток, каждая докачивает с места обрыва; через Sonar, пока он подключён.
-  Future<void> _download(String url, File file, int size, String tag, String page, String? digest) async {
+  Future<void> _download(String url, File file, int size, String tag, String page, String? digest, Object? id) async {
     Object? last;
-    for (final viaSonar in _routes) {
+    final attempts = sonarDownloadRoutes(url, id, viaVpn: _canProxy);
+    for (final (viaSonar, source) in attempts) {
       final dio = _dio(viaSonar: viaSonar);
       try {
         await downloadSonarUpdate(
           dio: dio,
-          url: url,
+          url: source,
           file: file,
           size: size,
           digest: digest,
@@ -264,6 +283,7 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
   /// old version. A manual retry remains available immediately.
   Future<void> _autoInstall() async {
     if (!_silentPlatform || state.phase != SonarUpdatePhase.ready) return;
+    if (Platform.isWindows && !await SonarWindows.isAdmin()) return;
     final file = state.file;
     if (Platform.isWindows && file != null) {
       final failed = File('${file.path}.log.failed');
@@ -273,16 +293,53 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
         return;
       }
     }
+    if (!_disposed &&
+        ref.read(connectionNotifierProvider).valueOrNull is Disconnected &&
+        !ref.read(sonarConnectionRecoveryProvider).wanted) {
+      await install();
+    }
+  }
+
+  Future<void> retry() async {
+    if (_disposed || _checking) return;
+    _retry?.cancel();
+    await check();
+  }
+
+  Future<void> installFromButton(WidgetRef ui) async {
+    if (state.phase != SonarUpdatePhase.ready) return;
+    if (Platform.isWindows && SonarWindows.protectedInstallation && !await SonarWindows.isAdmin()) {
+      if (_disposed || !ui.context.mounted || state.phase != SonarUpdatePhase.ready) return;
+      final ready = state;
+      state = SonarUpdateState(SonarUpdatePhase.installing, version: ready.version);
+      final prefs = ref.read(sharedPreferencesProvider).requireValue;
+      try {
+        await prefs.setString('sonar_install_pending', ready.version);
+        if (!ui.context.mounted) {
+          await prefs.remove('sonar_install_pending');
+          if (!_disposed) state = ready;
+          return;
+        }
+        await SonarWindows.restartAsAdmin(ui, connectAfter: ref.read(sonarConnectionRecoveryProvider).wanted);
+      } catch (_) {
+        await prefs.remove('sonar_install_pending');
+        if (!_disposed) state = ready;
+      }
+      return;
+    }
     await install();
   }
 
   Future<void> install() async {
     if (_disposed || state.phase == SonarUpdatePhase.installing || state.phase == SonarUpdatePhase.downloading) return;
     final connection = ref.read(connectionNotifierProvider).valueOrNull;
-    if (_silentPlatform && connection is! Connected && connection is! Disconnected) return;
+    if (_silentPlatform && connection is! Connected && connection is! Disconnected) {
+      _retryIn(const Duration(seconds: 15));
+      return;
+    }
     final file = state.file;
     if (file == null) {
-      if (state.page.isNotEmpty) await launchUrl(Uri.parse(state.page), mode: LaunchMode.externalApplication);
+      await retry();
       return;
     }
     final version = state.version;
@@ -369,6 +426,10 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
     } catch (e) {
       if (recoveryPaused) ref.read(sonarConnectionRecoveryProvider.notifier).resumeAfterUpdateFailure();
       _log.error('обновление не поставилось', e);
+      if (e is PlatformException && e.code == 'permission') {
+        state = SonarUpdateState(SonarUpdatePhase.ready, version: version, file: file, page: page, error: 'permission');
+        return;
+      }
       state = SonarUpdateState(SonarUpdatePhase.failed, version: version, file: file, page: page, error: '$e');
       _retryIn(const Duration(minutes: 15));
     }
@@ -387,19 +448,19 @@ class SonarUpdateBanner extends ConsumerWidget {
     final (text, action) = switch (u.phase) {
       SonarUpdatePhase.downloading => ('Скачиваю Sonar ${u.version}… ${(u.progress * 100).round()}%', null),
       SonarUpdatePhase.ready => (
-        'Sonar ${u.version} готов',
+        u.error == 'permission' ? 'Разрешите установку из Sonar и нажмите «Установить»' : 'Sonar ${u.version} готов',
         Platform.isAndroid ? 'Установить' : (Platform.isMacOS ? 'Открыть' : 'Обновить'),
       ),
       SonarUpdatePhase.installing => ('Обновляю Sonar до ${u.version}…', null),
       SonarUpdatePhase.failed => (
         u.file == null
-            ? 'Sonar ${u.version} пока не скачался, попробую ещё'
+            ? (u.version.isEmpty ? 'Не удалось проверить обновления' : 'Не удалось скачать Sonar ${u.version}')
             : 'Sonar ${u.version} не установился, попробую ещё',
-        u.file == null ? 'Вручную' : 'Повторить',
+        'Повторить',
       ),
       SonarUpdatePhase.idle => ('', null),
     };
-    if (text.isEmpty) return const SizedBox(height: 12);
+    if (text.isEmpty) return const SizedBox.shrink();
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
@@ -415,9 +476,9 @@ class SonarUpdateBanner extends ConsumerWidget {
           ),
           if (action != null)
             TextButton(
-              onPressed: u.phase == SonarUpdatePhase.failed && u.file == null
-                  ? () => launchUrl(Uri.parse(u.page), mode: LaunchMode.externalApplication)
-                  : () => ref.read(sonarUpdaterProvider.notifier).install(),
+              onPressed: u.phase == SonarUpdatePhase.failed
+                  ? () => ref.read(sonarUpdaterProvider.notifier).retry()
+                  : () => ref.read(sonarUpdaterProvider.notifier).installFromButton(ref),
               child: Text(action),
             ),
           if (u.phase == SonarUpdatePhase.downloading)

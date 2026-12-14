@@ -33,6 +33,7 @@ class ConnectionRecovery {
   int failures = 0;
   RecoveryConnection _connection = RecoveryConnection.unavailable;
   Timer? _retry;
+  Timer? _startDeadline;
   bool _preparing = false;
   bool _submitted = false;
   bool _stopping = false;
@@ -48,6 +49,7 @@ class ConnectionRecovery {
     if (_disposed) return;
     final previous = _connection;
     _connection = connection;
+    if (connection != RecoveryConnection.connecting) _startDeadline?.cancel();
     if (connection == RecoveryConnection.connected) {
       _submitted = false;
       failures = 0;
@@ -106,6 +108,8 @@ class ConnectionRecovery {
     wanted = false;
     _enforceStop = true;
     _generation++;
+    _startDeadline?.cancel();
+    _submitted = false;
     _cancelRetry();
     _notify();
     await Future.wait([_save(false), _abort()]);
@@ -116,6 +120,8 @@ class ConnectionRecovery {
     paused = true;
     _enforceStop = true;
     _generation++;
+    _startDeadline?.cancel();
+    _submitted = false;
     _cancelRetry();
     _notify();
     await _abort();
@@ -171,6 +177,21 @@ class ConnectionRecovery {
       }
       _submitted = true;
       await connect();
+      // The command can be accepted without a final status after a network change.
+      // Never overlap two native starts or interrupt an established tunnel.
+      if (_active && generation == _generation && _submitted) {
+        _startDeadline?.cancel();
+        _startDeadline = Timer(const Duration(seconds: 45), () {
+          if (!_active || generation != _generation || !_submitted) return;
+          if (_connection == RecoveryConnection.connecting) {
+            unawaited(_abort().catchError((Object _) {}));
+          } else if (_connection == RecoveryConnection.disconnected) {
+            _submitted = false;
+            failures++;
+            _schedule();
+          }
+        });
+      }
     } catch (_) {
       if (generation == _generation && _active) {
         _submitted = false;
@@ -195,6 +216,8 @@ class ConnectionRecovery {
   void dispose() {
     _disposed = true;
     _generation++;
+    _startDeadline?.cancel();
+    _submitted = false;
     _cancelRetry();
   }
 }

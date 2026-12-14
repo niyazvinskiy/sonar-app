@@ -58,7 +58,7 @@ Future<void> _loadFonts() async {
 }
 
 // та же тема, что в приложении
-ThemeData _theme() => AppTheme(AppThemeMode.light, 'Jost').lightTheme(null);
+ThemeData _theme() => AppTheme(AppThemeMode.dark, 'Jost').darkTheme(null);
 
 Widget _frame(Widget child, {double scale = 1}) => MaterialApp(
   debugShowCheckedModeBanner: false,
@@ -67,20 +67,7 @@ Widget _frame(Widget child, {double scale = 1}) => MaterialApp(
     data: MediaQueryData.fromView(
       WidgetsBinding.instance.platformDispatcher.views.first,
     ).copyWith(disableAnimations: true, textScaler: TextScaler.linear(scale)),
-    child: Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        foregroundColor: Colors.white,
-        title: const Text(
-          'Sonar',
-          style: TextStyle(fontFamily: 'Jost', fontSize: 22, fontWeight: FontWeight.w500, color: Colors.white),
-        ),
-        actions: [IconButton(onPressed: () {}, tooltip: 'Настройки', icon: const Icon(Icons.tune_rounded))],
-      ),
-      backgroundColor: const Color(Sonar.night0),
-      body: child,
-    ),
+    child: Scaffold(backgroundColor: const Color(Sonar.night0), body: child),
   ),
 );
 
@@ -192,7 +179,8 @@ void main() {
     ),
     'connected': SonarHomeData(
       sphere: SphereState.connected,
-      title: 'Соединение защищено',
+      title: 'Подключено',
+      version: '1.6.0',
       subtitle: 'Лучший канал · через Sonar только заблокированное',
       ping: 51,
       connectedSince: DateTime.now().subtract(const Duration(minutes: 12, seconds: 34)),
@@ -208,7 +196,8 @@ void main() {
     ),
     'all-through': SonarHomeData(
       sphere: SphereState.connected,
-      title: 'Соединение защищено',
+      title: 'Подключено',
+      version: '1.6.0',
       subtitle: 'Основной · через Sonar всё, кроме РФ',
       smart: false,
       channel: 'Основной',

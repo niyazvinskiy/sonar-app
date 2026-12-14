@@ -79,7 +79,7 @@ class App extends HookConsumerWidget with WidgetsBindingObserver, PresLogger {
                 localizationsDelegates: GlobalMaterialLocalizations.delegates,
                 debugShowCheckedModeBanner: false,
                 // Keep the Sonar palette consistent across the home screen and settings.
-                themeMode: ThemeMode.light,
+                themeMode: ThemeMode.dark,
                 theme: theme.lightTheme(lightColorScheme),
                 darkTheme: theme.darkTheme(darkColorScheme),
                 title: Constants.appName,
