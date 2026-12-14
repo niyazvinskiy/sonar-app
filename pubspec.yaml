@@ -1,7 +1,7 @@
 name: hiddify
 description: Cross Platform Multi Protocol Proxy Frontend.
 publish_to: "none"
-version: 1.6.1+16001
+version: 1.6.2+16002
 
 environment:
   sdk: ^3.10.4

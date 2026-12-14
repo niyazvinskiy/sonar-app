@@ -24,7 +24,7 @@ class SonarSphere extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        padding: EdgeInsets.all(size * .043),
+        padding: EdgeInsets.all(size * .027),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           gradient: SweepGradient(colors: [glow, const Color(0xFF9C59FF), glow, Colors.white, glow]),
@@ -41,8 +41,8 @@ class SonarSphere extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: RadialGradient(
-              colors: [const Color(0xFF121222), const Color(0xFF111020), glow.withValues(alpha: .52)],
-              stops: const [0, .82, 1],
+              colors: [const Color(0xFF171329), const Color(0xFF0C0B19), const Color(0xFF302059), glow],
+              stops: const [0, .65, .89, 1],
             ),
           ),
           child: Material(

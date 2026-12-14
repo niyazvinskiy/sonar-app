@@ -180,7 +180,7 @@ void main() {
     'connected': SonarHomeData(
       sphere: SphereState.connected,
       title: 'Подключено',
-      version: '1.6.0',
+      version: '1.6.2',
       subtitle: 'Лучший канал · через Sonar только заблокированное',
       ping: 51,
       connectedSince: DateTime.now().subtract(const Duration(minutes: 12, seconds: 34)),
@@ -247,7 +247,15 @@ void main() {
       tester,
       'desktop-connected',
       _frame(
-        SonarHomeView(data: states['connected']!, onTap: () {}, onChannel: () {}, onMode: (_) {}, onSettings: () {}),
+        SonarHomeView(
+          data: states['connected']!,
+          onTap: () {},
+          onReconnect: () {},
+          onAuto: () {},
+          onChannel: () {},
+          onMode: (_) {},
+          onSettings: () {},
+        ),
       ),
       size: const Size(1080, 760),
     );

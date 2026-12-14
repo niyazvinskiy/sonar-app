@@ -58,6 +58,7 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
   Timer? _timer;
   Timer? _retry;
   Timer? _startup;
+  String? _androidAttempt;
   bool _checking = false;
   bool _disposed = false;
   int _downloadSize = 0;
@@ -78,7 +79,7 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
     _startup = Timer(const Duration(seconds: 1), check);
     // Скачанное обновление при выключенном VPN ставим сразу
     ref.listen(connectionNotifierProvider, (_, next) {
-      if (next.valueOrNull is Disconnected && state.phase == SonarUpdatePhase.ready) _autoInstall();
+      if (next.valueOrNull is Disconnected && state.phase == SonarUpdatePhase.ready) unawaited(_scheduleInstall());
     });
     return const SonarUpdateState(SonarUpdatePhase.idle);
   }
@@ -107,15 +108,21 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
     if (_disposed || _checking || state.phase == SonarUpdatePhase.installing) return;
     _checking = true;
     try {
-      if (state.phase == SonarUpdatePhase.ready) return await _scheduleInstall();
+      final ready = state.phase == SonarUpdatePhase.ready ? state : null;
       final current = Version.parse((await PackageInfo.fromPlatform()).version);
       final release = await _latestRelease();
+      if (_disposed || state.phase == SonarUpdatePhase.installing) return;
       if (release == null) {
+        if (ready != null) return await _scheduleInstall();
         if (!_disposed) state = const SonarUpdateState(SonarUpdatePhase.failed, error: 'Сервер обновлений не ответил');
         return _retryIn(const Duration(minutes: 10));
       }
       final tag = (release['tag_name'] as String? ?? '').replaceFirst(RegExp('^(sonar-)?v'), '');
       final latest = Version.parse(tag.split('+').first);
+      if (ready != null && latest <= Version.parse(ready.version) && await ready.file?.exists() == true) {
+        return await _scheduleInstall();
+      }
+      if (ready != null) state = SonarUpdateState(SonarUpdatePhase.downloading, version: tag);
       await _cleanup(keep: latest > current ? tag : null);
       if (latest <= current) {
         if (!_disposed) state = const SonarUpdateState(SonarUpdatePhase.idle);
@@ -271,10 +278,21 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
 
   bool get _silentPlatform => Platform.isWindows || (Platform.isLinux && Platform.environment['APPIMAGE'] != null);
 
-  /// Когда ставить скачанное: только при выключенном VPN. Живое соединение не рвём,
-  /// даже если человек давно не трогает компьютер: у него может идти звонок, загрузка
-  /// или игра. Иначе обновление встанет при следующем запуске Sonar, ещё до подключения.
+  /// Android's VPN service also handles background updates when connected.
   Future<void> _scheduleInstall() async {
+    if (Platform.isAndroid &&
+        state.phase == SonarUpdatePhase.ready &&
+        _androidAttempt != state.version &&
+        ref.read(connectionNotifierProvider).valueOrNull is Disconnected) {
+      if (await const MethodChannel('app.sonar/update').invokeMethod<bool>('canInstall') == true &&
+          !_disposed &&
+          state.phase == SonarUpdatePhase.ready &&
+          ref.read(connectionNotifierProvider).valueOrNull is Disconnected) {
+        _androidAttempt = state.version;
+        await install();
+      }
+      return;
+    }
     if (!_silentPlatform) return;
     if (ref.read(connectionNotifierProvider).valueOrNull is Disconnected) return _autoInstall();
   }
@@ -293,10 +311,10 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
         return;
       }
     }
-    if (!_disposed &&
-        ref.read(connectionNotifierProvider).valueOrNull is Disconnected &&
-        !ref.read(sonarConnectionRecoveryProvider).wanted) {
-      await install();
+    if (_disposed || state.phase != SonarUpdatePhase.ready) return;
+    final connection = ref.read(connectionNotifierProvider).valueOrNull;
+    if (connection is Disconnected && !ref.read(sonarConnectionRecoveryProvider).wanted) {
+      await install(automatic: true);
     }
   }
 
@@ -330,7 +348,7 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
     await install();
   }
 
-  Future<void> install() async {
+  Future<void> install({bool automatic = false}) async {
     if (_disposed || state.phase == SonarUpdatePhase.installing || state.phase == SonarUpdatePhase.downloading) return;
     final connection = ref.read(connectionNotifierProvider).valueOrNull;
     if (_silentPlatform && connection is! Connected && connection is! Disconnected) {
@@ -352,6 +370,12 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
       // приложение, а VPN включит BootReceiver
       if (!await verifySonarUpdate(file, _downloadSize, _downloadDigest)) {
         throw const FormatException('Установщик повреждён');
+      }
+      if (automatic &&
+          (ref.read(connectionNotifierProvider).valueOrNull is! Disconnected ||
+              ref.read(sonarConnectionRecoveryProvider).wanted)) {
+        state = SonarUpdateState(SonarUpdatePhase.ready, version: version, file: file, page: page);
+        return;
       }
       if (_silentPlatform) {
         recoveryPaused = true;
@@ -463,7 +487,11 @@ class SonarUpdateBanner extends ConsumerWidget {
     final (text, action) = switch (u.phase) {
       SonarUpdatePhase.downloading => ('Скачиваю Sonar ${u.version}… ${(u.progress * 100).round()}%', null),
       SonarUpdatePhase.ready => (
-        u.error == 'permission' ? 'Разрешите установку из Sonar и нажмите «Установить»' : 'Sonar ${u.version} готов',
+        u.error == 'permission'
+            ? 'Разрешите установку из Sonar и нажмите «Установить»'
+            : Platform.isWindows
+            ? 'Sonar ${u.version} скачан. Установится после отключения VPN.'
+            : 'Sonar ${u.version} готов',
         Platform.isAndroid ? 'Установить' : (Platform.isMacOS ? 'Открыть' : 'Обновить'),
       ),
       SonarUpdatePhase.installing => ('Обновляю Sonar до ${u.version}…', null),

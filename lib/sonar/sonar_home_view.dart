@@ -7,6 +7,8 @@ import 'package:hiddify/sonar/sonar_aurora.dart';
 import 'package:hiddify/sonar/sonar_sphere.dart';
 import 'package:hiddify/sonar/sonar_style.dart';
 
+part 'sonar_desktop.dart';
+
 /// Всё, что показывает главный экран. Собирается из состояния ядра в SonarHome,
 /// а в тестах подставляется руками, чтобы рисовать экран без ядра.
 @immutable
@@ -63,6 +65,8 @@ class SonarHomeView extends HookWidget {
     this.onRetryKey,
     this.onBrowserProxy,
     this.onSettings,
+    this.onReconnect,
+    this.onAuto,
   });
   final SonarHomeData data;
   final Widget? banner;
@@ -72,6 +76,8 @@ class SonarHomeView extends HookWidget {
   final VoidCallback? onRetryKey;
   final VoidCallback? onBrowserProxy;
   final VoidCallback? onSettings;
+  final VoidCallback? onReconnect;
+  final VoidCallback? onAuto;
 
   @override
   Widget build(BuildContext context) {
@@ -79,10 +85,15 @@ class SonarHomeView extends HookWidget {
     final samples = useValueNotifier<List<int>>([], [data.connectedSince, data.connected]);
     useListenable(samples);
     final speed = useRef(0);
+    final rates = useRef((0, 0));
+    rates.value = (data.down, data.up);
+    final history = useRef(<(int, int)>[]);
     speed.value = data.down + data.up;
     useEffect(() {
+      history.value = [];
       if (!data.connected) return null;
       final timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        history.value = [...history.value.skip(history.value.length >= 50 ? 1 : 0), rates.value];
         final recent = samples.value;
         samples.value = [...recent.skip(recent.length >= 40 ? 1 : 0), speed.value];
       });
@@ -123,7 +134,9 @@ class SonarHomeView extends HookWidget {
         child: LayoutBuilder(
           builder: (context, b) {
             final wide = b.maxHeight >= 515 && b.maxWidth >= 940 && MediaQuery.textScalerOf(context).scale(14) < 20;
-            final side = wide ? b.maxWidth * .195 : 0.0;
+            if (wide) {
+              return _Desktop(home: this, history: history.value, stats: stats, mode: mode, openRules: showRules);
+            }
             final compact = b.maxHeight < 710;
             Widget destination(int i) {
               final (icon, name, action, hint) = nav[i];
@@ -263,112 +276,30 @@ class SonarHomeView extends HookWidget {
               primary: false,
               child: Padding(padding: const EdgeInsets.only(bottom: 12), child: child),
             );
-            if (!wide) {
-              return Column(
-                children: [
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: header),
-                  Expanded(
-                    child: scroll(
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 580),
-                          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: center),
-                        ),
+            return Column(
+              children: [
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: header),
+                Expanded(
+                  child: scroll(
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 580),
+                        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: center),
                       ),
                     ),
                   ),
-                  DecoratedBox(
-                    decoration: const BoxDecoration(
-                      border: Border(top: BorderSide(color: SonarPalette.line)),
-                    ),
-                    child: Row(
-                      children: [
-                        for (final i in [0, 1, 2, 4]) Expanded(child: destination(i)),
-                      ],
-                    ),
+                ),
+                DecoratedBox(
+                  decoration: const BoxDecoration(
+                    border: Border(top: BorderSide(color: SonarPalette.line)),
                   ),
-                ],
-              );
-            }
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1440),
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        width: side.clamp(180.0, 238.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            header,
-                            const SizedBox(height: 36),
-                            for (final i in [0, 1, 3, 2, 4])
-                              Padding(padding: const EdgeInsets.only(bottom: 6), child: destination(i)),
-                            const Spacer(),
-                            Padding(
-                              padding: const EdgeInsets.only(left: 14, bottom: 12),
-                              child: Text(
-                                data.version.isEmpty ? 'Sonar VPN' : 'Sonar VPN  ·  ${data.version}',
-                                style: SonarText.hint,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 18),
-                      Expanded(
-                        flex: 17,
-                        child: Container(
-                          clipBehavior: Clip.antiAlias,
-                          decoration: BoxDecoration(
-                            color: SonarPalette.canvas,
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(color: SonarPalette.line),
-                          ),
-                          child: scroll(Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 4), child: center)),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        flex: 10,
-                        child: scroll(
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (tab.value == 0) ...[stats, const SizedBox(height: 16)],
-                              mode,
-                              const SizedBox(height: 16),
-                              Container(
-                                decoration: sonarGlass(),
-                                padding: const EdgeInsets.all(16),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const _Title(Icons.bolt_outlined, 'Быстрое подключение'),
-                                    const SizedBox(height: 14),
-                                    _Server(
-                                      data: data,
-                                      onTap: data.connected
-                                          ? channel
-                                          : data.tappable
-                                          ? onTap
-                                          : null,
-                                      quick: true,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                      for (final i in [0, 1, 2, 4]) Expanded(child: destination(i)),
                     ],
                   ),
                 ),
-              ),
+              ],
             );
           },
         ),

@@ -25,6 +25,28 @@ Widget _app(Widget child, {double scale = 1, bool reducedMotion = true}) => Mate
 );
 
 void main() {
+  testWidgets('wide dashboard keeps quick actions, protection and statistics reachable', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var actions = 0;
+    await tester.pumpWidget(
+      _app(SonarHomeView(data: _connected, onReconnect: () => actions++, onAuto: () => actions++)),
+    );
+    await tester.tap(find.text('Выбрать лучший канал'));
+    await tester.tap(find.text('Переподключить'));
+    expect(actions, 2);
+    await tester.tap(find.text('Безопасность'));
+    await tester.pump();
+    expect(find.text('Канал  ·  Основной'), findsOneWidget);
+    await tester.tap(find.text('Статистика'));
+    await tester.pump();
+    expect(find.text('Трафик за сеанс'), findsOneWidget);
+    await tester.tap(find.text('Главная'));
+    await tester.pump();
+    expect(find.text('Трафик в реальном времени'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('connection, mode and channel actions keep their callbacks', (tester) async {
     tester.view.physicalSize = const Size(1080, 760);
     tester.view.devicePixelRatio = 1;

@@ -109,7 +109,7 @@ object SonarUpdate {
             dir.listFiles()?.filter {
                 it != file && it.name != file.name + ".part" && it.name != file.name + ".native.part"
             }?.forEach { it.delete() }
-            download(asset.getString("browser_download_url"), file, size, digest)
+            download(asset.getString("browser_download_url"), file, size, digest, asset.optLong("id"))
         }
         // Обновление на несколько секунд выключает VPN. Ставим, только когда экран погашен
         // и через VPN 10 минут подряд почти ничего не идёт: звонок с погашенным экраном,
@@ -231,11 +231,11 @@ object SonarUpdate {
     }
 
     /** Три попытки, каждая докачивает с места обрыва: две через Sonar, последняя напрямую. */
-    private suspend fun download(url: String, target: File, size: Long, digest: String?) {
+    private suspend fun download(url: String, target: File, size: Long, digest: String?, id: Long) {
         // Flutter can download concurrently; give each writer its own partial file.
         val part = File(target.path + ".native.part")
         var last: Exception? = null
-        for (attempt in 1..3) {
+        for (attempt in 1..4) {
             try {
                 if (part.exists() && part.length() >= size) {
                     if (verifySonarApk(part, size, digest)) {
@@ -245,7 +245,9 @@ object SonarUpdate {
                     part.delete()
                 }
                 val have = if (part.exists()) part.length() else 0L
-                val c = open(url, viaSonar = attempt < 3)
+                val source = if (attempt > 2 && id > 0) "$REPOSITORY_API/releases/assets/$id" else url
+                val c = open(source, viaSonar = attempt % 2 == 1)
+                c.setRequestProperty("Accept", "application/octet-stream")
                 if (have in 1 until size) c.setRequestProperty("Range", "bytes=$have-")
                 try {
                     val code = c.responseCode
@@ -307,6 +309,8 @@ class SonarUpdatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "canInstall" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                context.packageManager.canRequestPackageInstalls())
             "install" -> {
                 val path = call.argument<String>("path")
                 val version = call.argument<String>("version") ?: ""

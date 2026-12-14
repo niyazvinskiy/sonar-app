@@ -195,6 +195,22 @@ class SonarHome extends HookConsumerWidget {
       onBrowserProxy: tunFailure && !proxyMode && !recovery.paused ? useBrowserProxy : null,
       onMode: (v) => ref.read(rulesNotifierProvider.notifier).setSonarSmart(v),
       onChannel: () => showSonarChannels(context),
+      onReconnect: connected && !recovery.paused
+          ? () async {
+              final profile = await ref.read(activeProfileProvider.future);
+              if (context.mounted && profile != null) {
+                await ref.read(connectionNotifierProvider.notifier).reconnect(profile);
+              }
+            }
+          : null,
+      onAuto: () async {
+        await ref.read(sonarChannelGuardProvider.notifier).choose('');
+        if (context.mounted &&
+            !ref.read(sonarConnectionRecoveryProvider).wanted &&
+            ref.read(connectionNotifierProvider).valueOrNull is Disconnected) {
+          await ref.read(sonarConnectionRecoveryProvider.notifier).start();
+        }
+      },
       onSettings: () => context.go('/settings'),
     );
   }

@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -47,7 +48,19 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
   Future<void> initWindowState() async {
     final isMaximized = ref.read(Preferences.windowMaximized);
     loggy.debug("window state. maximized: $isMaximized");
-    final size = ref.read(Preferences.windowSize);
+    var size = ref.read(Preferences.windowSize);
+    if (Platform.isWindows && !isMaximized && size.width < 940) {
+      final prefs = await ref.read(sharedPreferencesProvider.future);
+      if (prefs.getBool('sonar_desktop_layout') != true) {
+        final display = await screenRetriever.getPrimaryDisplay();
+        final available = display.visibleSize ?? display.size;
+        if (available.width >= 1040 && available.height >= 700) {
+          size = Size((available.width * .88).clamp(980.0, 1440.0), (available.height * .9).clamp(630.0, 920.0));
+          await ref.read(Preferences.windowSize.notifier).update(size);
+        }
+        await prefs.setBool('sonar_desktop_layout', true);
+      }
+    }
     loggy.debug("window state. size: $size");
     final position = ref.read(Preferences.windowPosition);
     final isWindowVisible = position != null && await checkWindowVisivility(position, size);
