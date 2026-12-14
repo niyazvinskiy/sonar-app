@@ -517,10 +517,9 @@ class _Metrics extends StatelessWidget {
 }
 
 class _Server extends StatelessWidget {
-  const _Server({required this.data, this.onTap, this.quick = false});
+  const _Server({required this.data, this.onTap});
   final SonarHomeData data;
   final VoidCallback? onTap;
-  final bool quick;
   @override
   Widget build(BuildContext context) => Material(
     color: Colors.transparent,
@@ -528,7 +527,7 @@ class _Server extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        decoration: sonarGlass(active: quick),
+        decoration: sonarGlass(),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
@@ -557,15 +556,15 @@ class _Server extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(quick ? 'Германия' : 'Германия — Франкфурт', style: SonarText.item.copyWith(fontSize: 15)),
-                  if (!quick) Text(data.channel, style: SonarText.hint),
+                  Text('Германия — Франкфурт', style: SonarText.item.copyWith(fontSize: 15)),
+                  Text(data.channel, style: SonarText.hint),
                 ],
               ),
             ),
             if (data.connected && data.ping > 0)
               Icon(Icons.signal_cellular_alt, color: sonarPingColor(data.ping), size: 22),
             const SizedBox(width: 8),
-            Icon(quick && !data.connected ? Icons.play_arrow_rounded : Icons.expand_more, color: SonarPalette.sky),
+            const Icon(Icons.expand_more, color: SonarPalette.sky),
           ],
         ),
       ),
