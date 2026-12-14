@@ -251,7 +251,8 @@ jobs:
           path: ./out/
       - name: Check required files
         run: |
-          required="Sonar-Windows-Setup-x64.exe"
+          required="Sonar-Windows-Setup-x64.exe Sonar-Windows-Portable-x64.zip"
+          python scripts/portable.py --verify ./out/Sonar-Windows-Portable-x64.zip
           if [ '${{ inputs.windows-only }}' != 'true' ]; then
             required="$required Sonar-Android-arm64.apk Sonar-Android-arm7.apk Sonar-Android-universal.apk"
           fi
@@ -266,6 +267,7 @@ jobs:
           if [ "$TAG_NAME" = 'sonar-v1.5.0' ]; then notes=./.github/release_1.5.0.md; fi
           if [ "$TAG_NAME" = 'sonar-v1.5.1' ]; then notes=./.github/release_1.5.1.md; fi
           if [ "$TAG_NAME" = 'sonar-v1.6.0' ]; then notes=./.github/release_1.6.0.md; fi
+          if [ "$TAG_NAME" = 'sonar-v1.6.1' ]; then notes=./.github/release_1.6.1.md; fi
           sed 's|RELEASE_TAG|${{ env.TAG_NAME }}|g' "$notes" > release.md
           echo "VERSION=${TAG_NAME#sonar-v}" >> $GITHUB_ENV
           ls -la ./out

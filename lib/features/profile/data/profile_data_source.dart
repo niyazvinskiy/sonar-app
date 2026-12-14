@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/db/db.dart';
 import 'package:hiddify/features/profile/model/profile_sort_enum.dart';
+import 'package:hiddify/sonar/sonar_endpoint.dart';
 import 'package:hiddify/utils/utils.dart';
 
 part 'profile_data_source.g.dart';
@@ -31,6 +32,14 @@ class ProfileDao extends DatabaseAccessor<Db> with _$ProfileDaoMixin, InfraLogge
 
   @override
   Future<ProfileEntry?> getByUrl(String url) async {
+    if (SonarEndpoint.owns(url)) {
+      final current = Uri.parse(SonarEndpoint.resolve(url));
+      final previous = current.replace(host: SonarEndpoint.legacy);
+      return (select(profileEntries)
+            ..where((tbl) => tbl.url.isIn([current.toString(), previous.toString()]))
+            ..limit(1))
+          .getSingleOrNull();
+    }
     return await (select(profileEntries)
           ..where((tbl) => tbl.url.like('%$url%'))
           ..limit(1))

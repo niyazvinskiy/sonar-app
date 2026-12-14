@@ -126,6 +126,28 @@ Future<void> downloadSonarUpdate({
 
 String _literal(String value) => "'${value.replaceAll("'", "''")}'";
 
+/// Inno Setup already restarts Sonar through sonar-startup.ps1. This route
+/// needs no script host. Only pass the hash-checked copy under Program Files.
+Future<Process> launchSonarSetup(
+  File staged,
+  String installationDirectory,
+  String logPath, {
+  Map<String, String>? environment,
+}) => Process.start(
+  staged.path,
+  [
+    '/VERYSILENT',
+    '/SUPPRESSMSGBOXES',
+    '/NORESTART',
+    '/CLOSEAPPLICATIONS',
+    '/ALLUSERS',
+    '/DIR=$installationDirectory',
+    '/LOG=$logPath.inno.log',
+  ],
+  mode: ProcessStartMode.detached,
+  environment: environment,
+);
+
 /// The helper acknowledges startup before the app exits, waits for the original
 /// PID, and records the actual installer outcome. Paths never pass through CMD.
 String windowsUpdateScript({
@@ -136,6 +158,7 @@ String windowsUpdateScript({
   required String acknowledgementPath,
   required String installationDirectory,
   required String taskName,
+  String? permissionPath,
 }) {
   final target = '$installationDirectory\\${File(executable).uri.pathSegments.last}';
   final arguments = [
@@ -158,6 +181,7 @@ try {
   Set-Content -LiteralPath ${_literal(acknowledgementPath)} -Value 'ready' -Encoding UTF8
   \$old = Get-Process -Id $oldProcessId -ErrorAction SilentlyContinue
   if (\$old -and -not \$old.WaitForExit(120000)) { throw 'Sonar did not exit before update' }
+  ${permissionPath == null ? '' : 'if (-not (Test-Path -LiteralPath ${_literal(permissionPath)})) { exit 0 }'}
   \$canRestart = \$true
   \$process = Start-Process -FilePath ${_literal(installer)} -ArgumentList @($arguments) -PassThru -Wait -WindowStyle Hidden
   \$outcome = \$process.ExitCode

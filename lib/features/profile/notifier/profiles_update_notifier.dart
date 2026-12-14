@@ -91,8 +91,13 @@ class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifie
           disabled: profile.userOverride?.isAutoUpdateDisable ?? false,
           overrideHours: profile.userOverride?.updateInterval,
         );
+        // Retiring the origin requires a single refresh for every Sonar profile,
+        // including inactive ones. Failed validation keeps the previous file
+        // and URL, so the next run retries. Normal preferences apply afterwards.
         final shouldUpdate =
-            force || updateInterval != null && updateInterval <= DateTime.now().difference(profile.lastUpdate);
+            force ||
+            SonarEndpoint.needsMigration(profile.url) ||
+            updateInterval != null && updateInterval <= DateTime.now().difference(profile.lastUpdate);
         if (!shouldUpdate) {
           loggy.debug(
             "skipping profile [${profile.id}] update. last successful update: [${profile.lastUpdate}] - interval: [${profile.options?.updateInterval}]",

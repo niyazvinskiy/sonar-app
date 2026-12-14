@@ -384,23 +384,38 @@ class SonarUpdater extends Notifier<SonarUpdateState> {
           size: _downloadSize,
           digest: digest,
         );
-        final acknowledgement = File('${file.path}.ready');
-        if (await acknowledgement.exists()) await acknowledgement.delete();
-        final script = windowsUpdateScript(
-          installer: installer.path,
-          executable: exe,
-          oldProcessId: pid,
-          installationDirectory: installDirectory,
-          taskName: await SonarWindows.taskName(),
-          logPath: '${file.path}.log',
-          acknowledgementPath: acknowledgement.path,
-        );
-        await Process.start('powershell.exe', windowsPowerShellArguments(script), mode: ProcessStartMode.detached);
-        final deadline = DateTime.now().add(const Duration(seconds: 10));
-        while (!await acknowledgement.exists()) {
-          if (DateTime.now().isAfter(deadline)) throw TimeoutException('Помощник установки не запустился');
-          await Future<void>.delayed(const Duration(milliseconds: 100));
+        // A slow helper must never race a direct install. The unique, protected
+        // stage is also the handshake location. Only one route gets permission.
+        final acknowledgement = File('${installer.path}.ready');
+        final permission = File('${installer.path}.commit');
+        final logPath = '${file.path}.log';
+        try {
+          final script = windowsUpdateScript(
+            installer: installer.path,
+            executable: exe,
+            oldProcessId: pid,
+            installationDirectory: installDirectory,
+            taskName: await SonarWindows.taskName(),
+            logPath: logPath,
+            acknowledgementPath: acknowledgement.path,
+            permissionPath: permission.path,
+          );
+          final shell = '${Platform.environment['SystemRoot']}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+          await Process.start(shell, windowsPowerShellArguments(script), mode: ProcessStartMode.detached);
+          final deadline = DateTime.now().add(const Duration(seconds: 15));
+          while (!await acknowledgement.exists()) {
+            if (DateTime.now().isAfter(deadline)) throw TimeoutException('Помощник установки не запустился');
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+        } catch (error) {
+          _log.warning('Помощник недоступен, запускаю установщик Sonar напрямую: $error');
+          if (!await verifySonarUpdate(installer, _downloadSize, digest)) {
+            throw const FormatException('Установщик повреждён');
+          }
+          await launchSonarSetup(installer, installDirectory, logPath);
+          exit(0);
         }
+        await permission.create(exclusive: true);
         exit(0);
       } else if (Platform.isLinux) {
         final target = Platform.environment['APPIMAGE'];

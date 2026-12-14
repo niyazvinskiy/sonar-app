@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hiddify/features/profile/data/profile_data_mapper.dart';
+import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/profiles_update_notifier.dart';
 import 'package:hiddify/sonar/connection_recovery.dart';
 import 'package:hiddify/sonar/sonar_endpoint.dart';
@@ -21,6 +23,23 @@ void main() {
   });
   const old = 'https://${SonarEndpoint.legacy}/test/s/example?x=3';
   const current = 'https://${SonarEndpoint.current}/test/s/example?x=3';
+  test('saved subscriptions migrate without changing identity, active status or pins', () {
+    final remote = ProfileEntity.remote(
+      id: 'existing',
+      name: 'Sonar',
+      active: true,
+      url: old,
+      pinned: true,
+      lastUpdate: DateTime(2026),
+    );
+    expect(remote.toInsertEntry().url.value, current);
+    expect(SonarEndpoint.needsMigration(old), isTrue);
+    expect(SonarEndpoint.needsMigration('https://other.invalid/test'), isFalse);
+    final update = remote.toUpdateEntry();
+    expect(update.url.value, current);
+    expect(SonarEndpoint.needsMigration(update.url.value!), isFalse);
+    expect(update.id.present || update.active.present || update.pinned.present, isFalse);
+  });
   test('migration only handles Sonar HTTPS URLs and preserves their path', () {
     expect(SonarEndpoint.resolve(old), current);
     expect(SonarEndpoint.resolve(current), current);

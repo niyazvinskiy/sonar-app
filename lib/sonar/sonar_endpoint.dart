@@ -19,6 +19,8 @@ abstract final class SonarEndpoint {
     return Uri.parse(url).replace(host: current).toString();
   }
 
+  static bool needsMigration(String url) => owns(url) && Uri.parse(url).host == legacy;
+
   static Duration? interval(String url, Duration? saved, {required bool disabled, int? overrideHours}) {
     if (disabled) return null;
     if ((overrideHours ?? 0) > 0) return Duration(hours: overrideHours!);

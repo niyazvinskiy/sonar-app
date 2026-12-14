@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:hiddify/core/db/db.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
+import 'package:hiddify/sonar/sonar_endpoint.dart';
 
 extension ProfileEntityMapper on ProfileEntity {
   ProfileEntriesCompanion toInsertEntry() => map(
@@ -11,7 +12,7 @@ extension ProfileEntityMapper on ProfileEntity {
       type: ProfileType.remote,
       active: rp.active,
       name: rp.name,
-      url: Value(rp.url),
+      url: Value(SonarEndpoint.resolve(rp.url)),
       lastUpdate: rp.lastUpdate,
       updateInterval: Value(rp.options?.updateInterval),
       populatedHeaders: Value(jsonEncode(rp.populatedHeaders)),
@@ -40,6 +41,7 @@ extension ProfileEntityMapper on ProfileEntity {
   /// never clobbers the user's pin; pinning is changed via a dedicated update.
   ProfileEntriesCompanion toUpdateEntry() => map(
     remote: (rp) => ProfileEntriesCompanion(
+      url: SonarEndpoint.owns(rp.url) ? Value(SonarEndpoint.resolve(rp.url)) : const Value.absent(),
       name: Value(rp.name),
       lastUpdate: Value(rp.lastUpdate),
       updateInterval: Value(rp.options?.updateInterval),
@@ -84,6 +86,7 @@ extension ProfileEntryMapper on ProfileEntry {
         id: id,
         active: active,
         name: name,
+        // The stored origin signals a pending migration until validation succeeds.
         url: url!,
         lastUpdate: lastUpdate,
         options: options,

@@ -287,31 +287,8 @@ android-aab-release:
 windows-release: windows-zip-release windows-exe-release
 
 windows-zip-release:
-	fastforge package \
-	  --platform windows \
-	  --targets zip \
-	  --skip-clean \
-	  --build-target=$(TARGET) \
-	  --build-dart-define=sentry_dsn=$(SENTRY_DSN) --build-dart-define=SONAR_API=$(SONAR_API) \
-	  --build-dart-define=portable=true
-# 	repacking needs Windows' own tar.exe: GNU tar from Git Bash ignores -a for .zip and writes a plain tar
-	@FULL_PATH=$$(ls dist/*/*.zip | head -n 1); \
-	ZIP_DIR=$$(dirname "$$FULL_PATH"); \
-	ZIP_FILE=$$(basename "$$FULL_PATH"); \
-	FILE_NAME=$${ZIP_FILE%.*}; \
-	$(YELLOW)Post-processing Windows portable$(DONE); \
-	cd "$$ZIP_DIR"; \
-	$(BLUE)Extracting and Repacking...$(DONE); \
-	mkdir -p Sonar; \
-	unzip -q "$$ZIP_FILE" -d Sonar/; \
-	rm "$$ZIP_FILE"; \
-	if command -v 7z > /dev/null 2>&1; then \
-	  7z a -tzip -bso0 -bsp0 "$$FILE_NAME.zip" Sonar; \
-	else \
-	  pwsh -NoProfile -Command "Compress-Archive -Path Sonar -DestinationPath '$$FILE_NAME.zip' -Force"; \
-	fi; \
-	rm -rf Sonar; \
-	$(GREEN)Successful$(DONE)
+	flutter build windows --release --target=$(TARGET) --dart-define=sentry_dsn=$(SENTRY_DSN) --dart-define=SONAR_API=$(SONAR_API) --dart-define=portable=true
+	python scripts/portable.py
 
 windows-exe-release:
 	fastforge package \

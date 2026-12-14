@@ -50,6 +50,7 @@ class Fixture {
 
   Future<ProcessResult> run({
     required int exitCode,
+    String? permissionPath,
     bool withTask = false,
     bool taskRunning = false,
     bool wrongTaskAction = false,
@@ -64,6 +65,7 @@ class Fixture {
       acknowledgementPath: '${temporary.path}\\ack',
       installationDirectory: temporary.path,
       taskName: 'Sonar VPN-test',
+      permissionPath: permissionPath,
     );
     // Keep task execution isolated from the user's real Sonar task.
     final taskBoundary = wrongTaskAction
@@ -101,6 +103,23 @@ $script'''),
       },
     );
   }
+
+  test('a late helper cannot start a second setup after direct handoff', () async {
+    final result = await run(exitCode: 0, permissionPath: '${temporary.path}\\not-granted');
+    expect(result.exitCode, 0);
+    expect(await invocation.exists(), false);
+    await launchSonarSetup(
+      File(installer),
+      temporary.path,
+      '${temporary.path}\\setup',
+      environment: {'SONAR_INSTALL_ARGS': invocation.path, 'SONAR_INSTALL_EXIT': '0'},
+    );
+    for (var i = 0; i < 80 && !await invocation.exists(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(await invocation.readAsLines(), contains('/DIR=${temporary.path}'));
+    expect(await invocation.readAsLines(), contains('/ALLUSERS'));
+  });
 
   test('installer receives the exact protected directory despite quote and percent characters', () async {
     final result = await run(exitCode: 0);
